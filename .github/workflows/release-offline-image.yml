@@ -55,13 +55,25 @@ jobs:
           test -f /tmp/ci-smoke/output/*/firmware-signed.uf2
           test -f /tmp/ci-smoke/output/*/rsk-wipe-signed.uf2
           test -f /tmp/ci-smoke/output/*/otp_secureboot.json
-          rm -rf /tmp/ci-smoke
+          # Also verify Web Console starts cleanly offline and serves /api/state
+          docker run -d --name ci-web-smoke --network none -p 127.0.0.1:8765:8765 \
+            -v /tmp/ci-smoke/keys:/data/keys \
+            -v /tmp/ci-smoke/output:/data/output \
+            softx-rskey-offline-builder:v1 web
+          for i in $(seq 1 20); do
+            if curl -fsS http://127.0.0.1:8765/api/health >/dev/null 2>&1; then break; fi
+            sleep 1
+          done
+          curl -fsS http://127.0.0.1:8765/api/state | grep -q '"softx-fido"'
+          docker rm -f ci-web-smoke
+          sudo rm -rf /tmp/ci-smoke
 
       - name: Export compressed offline Docker archive (<2 GiB release check)
         run: |
           set -euo pipefail
           mkdir -p dist
-          docker save softx-rskey-offline-builder:v1 | gzip -6 > dist/rs-key-offline-builder-v1.tar.gz
+          if command -v pigz >/dev/null 2>&1; then COMP="pigz -6"; else COMP="gzip -6"; fi
+          docker save softx-rskey-offline-builder:v1 | $COMP > dist/rs-key-offline-builder-v1.tar.gz
           docker rmi softx-rskey-offline-builder:v1 || true
           cp docker-compose.yml start-offline-builder.ps1 start-offline-builder.sh README.md dist/
 
