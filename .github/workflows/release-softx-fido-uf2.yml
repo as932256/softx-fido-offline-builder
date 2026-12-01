@@ -1,0 +1,252 @@
+name: Auto Build & Release SoftX-FIDO UF2
+
+on:
+  schedule:
+    # Check upstream TheMaxMur/RS-Key releases every 6 hours (runs on default branch `main`).
+    - cron: "0 */6 * * *"
+  push:
+    branches:
+      - main
+    paths:
+      - "boards/**"
+      - "scripts/**"
+      - ".github/workflows/**"
+  workflow_dispatch:
+    inputs:
+      upstream_tag:
+        description: "可选：指定上游 TheMaxMur/RS-Key 标签或分支（留空则跟踪最新 Release）"
+        required: false
+        default: ""
+      force_rebuild:
+        description: "即使当前版本已发布过 Release，也强制重新编译并覆盖更新"
+        required: false
+        type: boolean
+        default: false
+
+permissions: {}
+
+concurrency:
+  group: softx-fido-uf2-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  check-upstream:
+    name: Check Upstream RS-Key Release
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    outputs:
+      should_build: ${{ steps.resolve.outputs.should_build }}
+      upstream_ref: ${{ steps.resolve.outputs.upstream_ref }}
+      upstream_sha: ${{ steps.resolve.outputs.upstream_sha }}
+      upstream_url: ${{ steps.resolve.outputs.upstream_url }}
+      upstream_title: ${{ steps.resolve.outputs.upstream_title }}
+      release_tag: ${{ steps.resolve.outputs.release_tag }}
+      release_label: ${{ steps.resolve.outputs.release_label }}
+      is_prerelease: ${{ steps.resolve.outputs.is_prerelease }}
+    steps:
+      - name: Resolve upstream version & check existing releases
+        id: resolve
+        env:
+          GH_TOKEN: ${{ github.token }}
+          UPSTREAM_REPO: TheMaxMur/RS-Key
+          INPUT_TAG: ${{ inputs.upstream_tag }}
+          FORCE_REBUILD: ${{ inputs.force_rebuild }}
+        run: |
+          set -euo pipefail
+
+          IS_PRERELEASE="false"
+          if [ -z "$INPUT_TAG" ]; then
+            JSON="$(curl -fsSL \
+              -H "Accept: application/vnd.github+json" \
+              -H "Authorization: Bearer $GH_TOKEN" \
+              "https://api.github.com/repos/${UPSTREAM_REPO}/releases/latest")"
+            UPSTREAM_REF="$(jq -r '.tag_name' <<<"$JSON")"
+            UPSTREAM_TITLE="$(jq -r '.name // .tag_name' <<<"$JSON")"
+            UPSTREAM_URL="$(jq -r '.html_url' <<<"$JSON")"
+            IS_PRERELEASE="$(jq -r '.prerelease' <<<"$JSON")"
+            UPSTREAM_SHA="$(git ls-remote "https://github.com/${UPSTREAM_REPO}.git" "refs/tags/${UPSTREAM_REF}^{}" | awk '{print $1}')"
+            if [ -z "$UPSTREAM_SHA" ]; then
+              UPSTREAM_SHA="$(git ls-remote "https://github.com/${UPSTREAM_REPO}.git" "refs/tags/${UPSTREAM_REF}" | awk '{print $1}')"
+            fi
+            RELEASE_LABEL="$UPSTREAM_REF"
+            RELEASE_TAG="softx-fido-${UPSTREAM_REF}"
+          else
+            TAG_SHA="$(git ls-remote "https://github.com/${UPSTREAM_REPO}.git" "refs/tags/${INPUT_TAG}^{}" | awk '{print $1}')"
+            if [ -z "$TAG_SHA" ]; then
+              TAG_SHA="$(git ls-remote "https://github.com/${UPSTREAM_REPO}.git" "refs/tags/${INPUT_TAG}" | awk '{print $1}')"
+            fi
+            if [ -n "$TAG_SHA" ]; then
+              UPSTREAM_REF="$INPUT_TAG"
+              UPSTREAM_SHA="$TAG_SHA"
+              UPSTREAM_TITLE="RS-Key ${INPUT_TAG}"
+              UPSTREAM_URL="https://github.com/${UPSTREAM_REPO}/releases/tag/${INPUT_TAG}"
+              RELEASE_LABEL="$INPUT_TAG"
+              RELEASE_TAG="softx-fido-${INPUT_TAG}"
+            else
+              BRANCH_SHA="$(git ls-remote "https://github.com/${UPSTREAM_REPO}.git" "refs/heads/${INPUT_TAG}" | awk '{print $1}')"
+              if [ -z "$BRANCH_SHA" ]; then
+                echo "Error: '$INPUT_TAG' not found as tag or branch in ${UPSTREAM_REPO}" >&2
+                exit 1
+              fi
+              SHORT_SHA="${BRANCH_SHA:0:7}"
+              UPSTREAM_REF="$INPUT_TAG"
+              UPSTREAM_SHA="$BRANCH_SHA"
+              UPSTREAM_TITLE="RS-Key ${INPUT_TAG} (${SHORT_SHA})"
+              UPSTREAM_URL="https://github.com/${UPSTREAM_REPO}/commit/${BRANCH_SHA}"
+              IS_PRERELEASE="true"
+              RELEASE_LABEL="${INPUT_TAG}-${SHORT_SHA}"
+              RELEASE_TAG="softx-fido-${RELEASE_LABEL}"
+            fi
+          fi
+
+          if [ -z "$UPSTREAM_REF" ] || [ "$UPSTREAM_REF" = "null" ]; then
+            echo "Error: failed to resolve upstream tag" >&2
+            exit 1
+          fi
+
+          EXISTS="false"
+          if gh release view "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            EXISTS="true"
+          fi
+
+          if [ "$GITHUB_EVENT_NAME" = "schedule" ] && [ "$EXISTS" = "true" ] && [ "$FORCE_REBUILD" != "true" ]; then
+            echo "Release $RELEASE_TAG already exists; skipping scheduled build."
+            SHOULD_BUILD="false"
+          else
+            SHOULD_BUILD="true"
+          fi
+
+          {
+            echo "should_build=$SHOULD_BUILD"
+            echo "upstream_ref=$UPSTREAM_REF"
+            echo "upstream_sha=$UPSTREAM_SHA"
+            echo "upstream_url=$UPSTREAM_URL"
+            echo "upstream_title=$UPSTREAM_TITLE"
+            echo "release_tag=$RELEASE_TAG"
+            echo "release_label=$RELEASE_LABEL"
+            echo "is_prerelease=$IS_PRERELEASE"
+          } >> "$GITHUB_OUTPUT"
+
+          echo "Resolved upstream: $UPSTREAM_REF ($UPSTREAM_SHA) -> $RELEASE_TAG (should_build=$SHOULD_BUILD)"
+
+  build-and-release:
+    name: Build Unsigned SoftX-FIDO UF2 & Publish Release
+    needs: check-upstream
+    if: needs.check-upstream.outputs.should_build == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    permissions:
+      contents: write
+    steps:
+      - name: Maximize free disk space on runner
+        run: |
+          df -h
+          sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/lib/android /usr/local/share/boost || true
+          df -h
+
+      - name: Checkout SoftX-FIDO config & scripts
+        uses: actions/checkout@v4
+
+      - name: Checkout upstream TheMaxMur/RS-Key
+        env:
+          UPSTREAM_REF: ${{ needs.check-upstream.outputs.upstream_ref }}
+        run: |
+          git clone --depth 1 --branch "$UPSTREAM_REF" \
+            https://github.com/TheMaxMur/RS-Key.git upstream-rs-key
+          git -C upstream-rs-key rev-parse HEAD
+
+      - name: Install Nix
+        uses: DeterminateSystems/nix-installer-action@3138316df39ed29be04236d7ffc686fa525866aa # v23
+
+      - name: Cache Nix store
+        uses: nix-community/cache-nix-action@7df957e333c1e5da7721f60227dbba6d06080569 # v7.0.2
+        with:
+          primary-key: nix-${{ runner.os }}-${{ hashFiles('upstream-rs-key/flake.lock') }}
+          restore-prefixes-first-match: nix-${{ runner.os }}-
+
+      - name: Cache Cargo registry & rsk-wipe target
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            upstream-rs-key/target
+          key: cargo-${{ runner.os }}-${{ hashFiles('upstream-rs-key/Cargo.lock', 'upstream-rs-key/flake.lock') }}
+          restore-keys: cargo-${{ runner.os }}-
+
+      - name: Build SoftX-FIDO unsigned UF2 firmware
+        env:
+          RELEASE_LABEL: ${{ needs.check-upstream.outputs.release_label }}
+        run: |
+          bash scripts/build-softx-fido.sh
+
+      - name: Upload workflow artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: softx-fido-${{ needs.check-upstream.outputs.release_label }}
+          path: dist/*
+          if-no-files-found: error
+
+      - name: Publish GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          UPSTREAM_REF: ${{ needs.check-upstream.outputs.upstream_ref }}
+          UPSTREAM_SHA: ${{ needs.check-upstream.outputs.upstream_sha }}
+          UPSTREAM_URL: ${{ needs.check-upstream.outputs.upstream_url }}
+          UPSTREAM_TITLE: ${{ needs.check-upstream.outputs.upstream_title }}
+          RELEASE_TAG: ${{ needs.check-upstream.outputs.release_tag }}
+          RELEASE_LABEL: ${{ needs.check-upstream.outputs.release_label }}
+          IS_PRERELEASE: ${{ needs.check-upstream.outputs.is_prerelease }}
+        run: |
+          set -euo pipefail
+
+          cat > /tmp/release-notes.md <<EOF
+          ## SoftX-FIDO 未签名（未加密）UF2 固件 · \`${RELEASE_LABEL}\`
+
+          本 Release 自动同步跟踪上游 [**TheMaxMur/RS-Key**](https://github.com/TheMaxMur/RS-Key)（版本：[\`${UPSTREAM_TITLE}\`](${UPSTREAM_URL})，Commit：\`${UPSTREAM_SHA}\`），并注入 \`boards/softx-fido.toml\` 硬件配置直接编译生成。
+
+          ### 硬件规格
+          - **主控 / Flash**：\`RP2354A\` / \`2 MiB Flash\` / \`896 KiB KVMAIN\`
+          - **指示灯**：\`GPIO25\` 单色 LED（\`gpio\` 驱动）
+          - **物理确认键**：\`SW1\`（\`BOOTSEL\`）
+          - **USB 身份**：\`RSKey\`（\`0x1209:0xF1D2\` / \`0x1209:0x0001\`，随上游版本）
+
+          ---
+
+          ### 附件说明（均为未签名 / 未加密 `.uf2`，可直接拖入刷机）
+
+          | 文件名 | 说明 | 适用人群 |
+          |---|---|---|
+          | \`softx-fido-${RELEASE_LABEL}-default.uf2\` | **标准版固件**：4 位及以上 PIN，兼容 \`ykman\` / \`rsk\` / \`PicoForge\` 常规管理 | **绝大多数用户推荐** |
+          | \`softx-fido-${RELEASE_LABEL}-hardened.uf2\` | **加固版固件**：启用 \`strong-pin\` + \`strict-config\`（强制 6 位以上强 PIN，拒绝未授权配置写入） | 更高安全策略需求 |
+          | \`softx-fido-${RELEASE_LABEL}-rsk-wipe.uf2\` | **2 MiB 擦除工具**：刷入后清空 Flash 并自动重启回 BOOTSEL 模式 | 需要重置清空板子时使用 |
+          | \`SHA256SUMS.txt\` | 各 `.uf2` 文件 SHA-256 校验值 | 校验下载完整性 |
+
+          ---
+
+          ### 刷入方法
+          1. 按住板载 **\`SW1\`（BOOTSEL）** 按钮不放，将板子插入电脑 USB；
+          2. 电脑弹出名为 **\`RP2350\`** 的 U 盘；
+          3. 将下载好的 `.uf2` 文件直接拖入该 U 盘，板子会自动重启生效。
+
+          > **安全说明**：本固件为**未做 Secure Boot 签名（未加密）**版本，刷机时无需 OTP 熔丝配置，也不包含 \`no-touch\`（所有认证/签名仍需按一下 \`SW1\` 物理确认）。如果你需要离线生成私钥并启用芯片级 Secure Boot + OTP 熔丝锁定，请切换到仓库的 \`tests\` 分支使用原离线 Docker 编译机。
+          EOF
+
+          if gh release view "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release upload "$RELEASE_TAG" dist/* --clobber --repo "$GITHUB_REPOSITORY"
+            gh release edit "$RELEASE_TAG" --notes-file /tmp/release-notes.md --repo "$GITHUB_REPOSITORY"
+          elif [ "$IS_PRERELEASE" = "true" ]; then
+            gh release create "$RELEASE_TAG" dist/* \
+              --repo "$GITHUB_REPOSITORY" \
+              --target "${{ github.sha }}" \
+              --title "SoftX-FIDO ${RELEASE_LABEL}" \
+              --notes-file /tmp/release-notes.md \
+              --prerelease
+          else
+            gh release create "$RELEASE_TAG" dist/* \
+              --repo "$GITHUB_REPOSITORY" \
+              --target "${{ github.sha }}" \
+              --title "SoftX-FIDO ${RELEASE_LABEL}" \
+              --notes-file /tmp/release-notes.md
+          fi
