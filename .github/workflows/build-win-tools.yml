@@ -47,9 +47,9 @@ jobs:
           set -euo pipefail
           SDK_DIR="$(cygpath -m "$RUNNER_TEMP/pico-sdk")"
           SRC_DIR="$(cygpath -m "$RUNNER_TEMP/picotool")"
-          git clone --depth 1 --branch 2.3.1 https://github.com/raspberrypi/pico-sdk.git "$SDK_DIR"
-          git -C "$SDK_DIR" submodule update --init --depth 1 lib/mbedtls
-          git clone --depth 1 --branch 2.3.1 https://github.com/raspberrypi/picotool.git "$SRC_DIR"
+          git clone -c core.autocrlf=false --depth 1 --branch 2.3.1 https://github.com/raspberrypi/pico-sdk.git "$SDK_DIR"
+          git -C "$SDK_DIR" -c core.autocrlf=false submodule update --init --depth 1 lib/mbedtls
+          git clone -c core.autocrlf=false --depth 1 --branch 2.3.1 https://github.com/raspberrypi/picotool.git "$SRC_DIR"
 
       - name: Apply RS-Key ECDSA DER patch & add signature tests
         run: |
