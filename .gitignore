@@ -1,0 +1,17 @@
+/keys/*
+!/keys/.gitkeep
+/output/*
+!/output/.gitkeep
+/dist/
+/*.tar
+/*.tar.gz
+/*.tar.zst
+/*.part_*
+/*.zip
+/*.pem
+/rs-key/target/
+/rs-key/result/
+/rs-key/.git/
+__pycache__/
+*.py[cod]
+.DS_Store

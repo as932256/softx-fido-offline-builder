@@ -1,0 +1,24 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+# Copyright (C) 2026 RS-Key contributors
+#
+# SoftX-FIDO Passkey Hardware Security Key (Schematic V1.0)
+# - MCU: RP2354A (QFN-60, 2 MiB in-package QSPI flash, 12 MHz XOSC)
+# - LED: Active-high plain single-color LED on GPIO25 (via R13 4.7k)
+# - Presence: BOOTSEL switch SW1 on QSPI_SS (via R15 1k)
+# - USB: Dual Type-C (male/female) switched by TS3USB221ARSER
+
+[usb]
+vidpid = "RSKey"
+# 0x1209:0xF1D2 — RS-Key default identity.
+# For local ykman/Yubico Authenticator interop, override VIDPID=Yubikey5 at build time.
+
+[led]
+kind = "gpio"
+pin = 25
+
+[presence]
+source = "bootsel"
+
+[flash]
+size_mb = 2
+kvmain_kb = 896

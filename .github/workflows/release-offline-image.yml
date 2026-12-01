@@ -1,0 +1,114 @@
+name: Build & Release Offline Docker Image
+
+on:
+  push:
+    branches:
+      - main
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      release_tag:
+        description: "Optional Release tag (defaults to offline-v1.0.<run_number>)"
+        required: false
+        default: ""
+
+permissions:
+  contents: write
+
+jobs:
+  build-and-release:
+    name: Build Offline Docker Image & Publish Release
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Maximize free disk space on runner
+        run: |
+          df -h
+          sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/lib/android /usr/local/share/boost || true
+          docker system prune -af || true
+          df -h
+
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Build offline compiler Docker image
+        run: |
+          docker build -t softx-rskey-offline-builder:v1 -f Dockerfile .
+          docker images softx-rskey-offline-builder:v1
+
+      - name: Air-gapped (--network none) SoftX-FIDO compile + sign smoke test
+        run: |
+          set -euo pipefail
+          mkdir -p /tmp/ci-smoke/keys /tmp/ci-smoke/output
+          docker run --rm --network none \
+            -v /tmp/ci-smoke/keys:/data/keys \
+            -v /tmp/ci-smoke/output:/data/output \
+            softx-rskey-offline-builder:v1 \
+            cli keygen --name ci-test --passphrase "ci-smoke-pass"
+          docker run --rm --network none \
+            -v /tmp/ci-smoke/keys:/data/keys \
+            -v /tmp/ci-smoke/output:/data/output \
+            softx-rskey-offline-builder:v1 \
+            cli build --board softx-fido --features strong-pin,strict-config \
+              --key-name ci-test --passphrase "ci-smoke-pass" --rollback 1
+          test -f /tmp/ci-smoke/output/*/firmware-signed.uf2
+          test -f /tmp/ci-smoke/output/*/rsk-wipe-signed.uf2
+          test -f /tmp/ci-smoke/output/*/otp_secureboot.json
+          rm -rf /tmp/ci-smoke
+
+      - name: Export compressed offline Docker archive (<2 GiB release check)
+        run: |
+          set -euo pipefail
+          mkdir -p dist
+          docker save softx-rskey-offline-builder:v1 | gzip -6 > dist/rs-key-offline-builder-v1.tar.gz
+          docker rmi softx-rskey-offline-builder:v1 || true
+          cp docker-compose.yml start-offline-builder.ps1 start-offline-builder.sh README.md dist/
+
+          size_bytes=$(stat -c%s dist/rs-key-offline-builder-v1.tar.gz)
+          max_bytes=$((1900 * 1024 * 1024))
+          echo "Exported archive size: $size_bytes bytes"
+          if [ "$size_bytes" -gt "$max_bytes" ]; then
+            echo "Archive exceeds 1900 MiB; splitting into 1800 MiB parts for GitHub Releases..."
+            split -b 1800M -d -a 2 dist/rs-key-offline-builder-v1.tar.gz dist/rs-key-offline-builder-v1.tar.gz.part_
+            rm -f dist/rs-key-offline-builder-v1.tar.gz
+          fi
+
+          (cd dist && sha256sum * > SHA256SUMS.txt)
+          ls -lh dist/
+
+      - name: Publish offline Docker archive to GitHub Releases
+        env:
+          GH_TOKEN: ${{ github.token }}
+          INPUT_TAG: ${{ inputs.release_tag }}
+        run: |
+          set -euo pipefail
+          if [[ "${{ github.ref }}" == refs/tags/* ]]; then
+            TAG="${{ github.ref_name }}"
+          elif [ -n "$INPUT_TAG" ]; then
+            TAG="$INPUT_TAG"
+          else
+            TAG="offline-v1.0.${{ github.run_number }}"
+          fi
+
+          printf '%s\n' \
+            '## SoftX-FIDO / RS-Key 离线编译机 Docker 镜像' \
+            '' \
+            '本 Release 包含预置 `SoftX-FIDO` (RP2354A / 2MB / GPIO25 / BOOTSEL) 板卡配置、锁定 `rustc 1.99.1` 工具链、带 ECDSA 补丁的 `picotool`、`cargo vendor` 全部离线依赖以及本地 Web 控制台的便携 Docker 镜像。已通过 `--network none` 纯断网编译与 Secure Boot 签名冒烟验证。' \
+            '' \
+            '### 使用方法' \
+            '1. 下载本 Release 中的全部附件到同一目录（如镜像被拆分为 `.part_00` / `.part_01`，运行启动脚本会自动合并；也可手动合并：Linux/macOS `cat rs-key-offline-builder-v1.tar.gz.part_* > rs-key-offline-builder-v1.tar.gz`，Windows CMD `copy /b rs-key-offline-builder-v1.tar.gz.part_* rs-key-offline-builder-v1.tar.gz`）。' \
+            '2. 校验完整性：`sha256sum -c SHA256SUMS.txt`' \
+            '3. 导入并启动本地 Web 控制台：' \
+            '   - **Windows**: `.\start-offline-builder.ps1`' \
+            '   - **Linux / macOS**: `chmod +x start-offline-builder.sh && ./start-offline-builder.sh`' \
+            '4. 浏览器访问 `http://127.0.0.1:8765`。' \
+            > /tmp/release-notes.md
+
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" dist/* --clobber
+          else
+            gh release create "$TAG" dist/* \
+              --title "Offline Builder $TAG" \
+              --notes-file /tmp/release-notes.md
+          fi

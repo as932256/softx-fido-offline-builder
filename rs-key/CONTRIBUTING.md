@@ -1,0 +1,247 @@
+# Contributing
+
+Patches welcome — protocol features, board support, host tooling, docs, test
+coverage. This file is the short version of how changes land without friction.
+If something here contradicts what you see in the tree, the tree wins; send a
+fix for this file too.
+
+One thing before anything else: **exploitable bugs go through
+[private reporting](SECURITY.md), not a public issue or PR.**
+
+## AI-assisted contributions
+
+Using an AI agent (Claude Code, Cursor, Codex, …) to write a patch is fine —
+several already have. Two expectations. **You own the diff:** you understand it
+and can defend it in review; the agent is a tool (a `Co-Authored-By:` trailer is
+welcome), you are the contributor. And **the bar doesn't move:**
+`./scripts/check.sh` green, and `./scripts/check-assurance.sh` before the PR,
+`bcdDevice` bumped if firmware behaviour changed, tests where the change is
+visible, docs in sync. A PR that compiles but skips the gate is more work to
+review than no PR.
+
+Point your agent at [AGENTS.md](AGENTS.md) — the condensed rules plus the gotchas
+agents reliably trip on (the `no_std` host-test split, the bcdDevice bump, keeping
+`docs/protocol.md` in sync). Disclosing that a change was AI-assisted is welcome,
+not required.
+
+## Setup
+
+```sh
+nix develop
+```
+
+That is the whole setup: Rust stable with the `thumbv8m.main-none-eabihf`
+target, picotool, gitleaks, cargo-audit/deny, the Python stack for `rsk` and
+the device tests. Entering the shell also symlinks the repo's pre-commit hook
+(gitleaks + fmt + clippy on the staged diff) into `.git/hooks` — commits from
+outside the shell will fail on the hook, which is mildly annoying and entirely
+intentional. The hook closes by printing `scripts/impact.py`: for a constant
+whose *value* changed, the users the commit leaves unread. It never fails the
+commit — it cannot decide whether a site is still correct, only that nobody
+looked.
+
+No Nix? `rust-toolchain.toml` pins the toolchain, target and components for
+rustup, and you're on your own for picotool, gitleaks and the Python
+dependencies. It works; it's just more moving parts to keep in sync.
+
+## The gate
+
+```sh
+./scripts/check.sh            # every commit
+./scripts/check-assurance.sh  # once, before opening the pull request
+```
+
+Everything that has to be green before a merge. The first: rustfmt, clippy
+twice (embedded and host-test profiles), the host test suite, the fips-profile
+test flavor, both firmware images, the rsk-wipe image, cargo-audit, cargo-deny,
+gitleaks. The second: the TLA+ plumbing and the registries held against the
+prose, with their tables. CI runs `check.sh` and `check-assurance.sh` as
+separate jobs on every pull request (`.github/workflows/ci.yml`), so both green
+locally means green on the PR. The second goes red only when a model, a
+registry, a generated page, or code they cite or count moves: run it once
+before opening the PR, not on every commit.
+
+The default host target is `aarch64-apple-darwin` because that's where
+development happens; on Linux run `HOST_TARGET=x86_64-unknown-linux-gnu
+./scripts/check.sh`.
+
+The standard firmware build is `bash scripts/build.sh` inside the
+dev shell, or `nix build .#firmware`. Both produce a combined Secure/Non-secure
+image with the partition table. TrustZone is mandatory: bare Cargo refuses to
+build the authenticator outside the S/NS link stages. `check.sh` leaves a
+combined no-touch test image. Rebuild with no test features before flashing;
+the builder outputs are
+`target/trustzone/combined.elf` and `combined.uf2`.
+
+The TUI has a separate shell: `nix develop .#tui`. The full gate enters it for
+TUI checks. CI runs the main gate and image suites on pushes to `develop` and
+`main`, as well as on pull requests.
+
+## Code
+
+The firmware crates are `no_std`, no alloc. If a change needs a heap, the
+change is wrong.
+
+Clippy runs with `-D warnings` on both profiles. Don't silence a lint without
+saying why on the `#[allow]` line — and silence it at the smallest scope that
+works. The policy itself lives once, in `[workspace.lints]` of the root
+`Cargo.toml`; a new crate opts in with `[lints] workspace = true`.
+
+`unsafe` is the expensive keyword. The workspace denies it everywhere but the
+three crates that need it — `firmware`, `rsk-wipe` and `rsk-rsa` — and each
+of their sites is documented in [docs/unsafe.md](docs/unsafe.md); a new
+`unsafe` site needs an entry there explaining why safe Rust can't do the job,
+and a new `unsafe` block or `unsafe impl` a `// SAFETY:` comment, which clippy
+refuses to build without. PRs that add undocumented `unsafe` don't get merged,
+full stop.
+
+Key-grade bytes live in `rsk_secret::Secret` (or under a `WipeGuard` when the
+buffer outlives the scope), which wipes on every exit, a `?` included; the root
+`clippy.toml` refuses a bare `Zeroize::zeroize` or a `Zeroizing` in every crate.
+A wipe written by hand at the end of a function is the bug that type exists to
+remove. The rest follows from what the type can and cannot see:
+
+- A function that produces key-grade bytes hands them out in a `Secret`, or
+  writes them into the caller's `&mut Secret<[u8; N]>`, so a caller that brings
+  a bare array does not compile.
+- A move is a `memcpy` whose source is not wiped: build a secret in place
+  (`Secret::zeroed()`, then `expose_mut()`) and hand it on by reference.
+  `drop(secret)` is such a move; `.wipe()` wipes in place.
+- A wipe no `Secret` can make — state that outlives a command (a struct field,
+  a static), a key type's own `Drop` — stays bare at its wipe point under
+  `#[expect(clippy::disallowed_methods, reason = "…")]` naming that point, and
+  rustc holds the list both ways: a new bare wipe fails clippy, and so does an
+  `#[expect]` whose wipe is gone.
+- A hand-written wipe of a whole value — a type's `Drop`, a long-lived value's
+  `scrub`, a session's reset — names every field and variant of it:
+  `let Self { … } = self;` lists each field (`_` for one that holds no secret,
+  wipes itself or is cleared by a helper the wipe calls), and a `match` over the
+  variants has no `_` arm. A field or variant added later then does not compile
+  until someone decides how it is wiped, and a deleted wipe of a bound field leaves
+  its binding unused, which clippy refuses. A wipe of named buffers (a response or
+  chaining buffer, a challenge) covers those, not the struct around them.
+
+Resets are held the same way: `clippy.toml` refuses `SCB::sys_reset`,
+`rom_data::reset_to_usb_boot`, `reboot`, `reboot_ns` and
+`Watchdog::trigger_reset`, because a reset that skips `Worker::reboot` skips its
+scrub of the RAM secrets. The secure reboot and `rsk-wipe` (a RAM-only image with
+no secret to lose) keep their calls under an `#[expect]`.
+
+Host bytes cannot panic a parser: under `panic-halt` a panic is a board that
+answers nothing until it is unplugged. A module that reads what a host sent —
+the CTAPHID and CCID transports, the APDU, TLV and CBOR parsers, the record
+codecs, each applet crate and each CTAP command handler — denies
+`clippy::indexing_slicing`, `unwrap_used`, `expect_used`, `panic` and
+`cast_possible_truncation` at its top; an applet crate does it on its root, so
+the whole crate. An access there is checked — `get`, `first_chunk`, a fixed-size
+array, `try_from` — and fails to the status word or CTAP error its path already
+answers, never to a silent default. The test modules keep their fixtures'
+indexing under an `#[allow]` with a reason. An exemption is an
+`#[expect(…, reason = …)]` on the smallest item, where the truncation is the
+behaviour kept or a checked form costs a proof; a byte picked out of
+`to_le_bytes()` is not one, because it hides the narrowing from the lint.
+
+Every file starts with the SPDX header:
+
+```rust
+// SPDX-License-Identifier: AGPL-3.0-only
+// Copyright (C) 2026 RS-Key contributors
+```
+
+Comments explain constraints, not mechanics — the reader can see *what* the
+line does. Keep them short: three lines is the ceiling, and if a comment needs
+more, the code or the design is the thing to fix. Flash-layout decisions,
+spec-section references (`// CTAP 2.1 §6.5.5.7`), power-cut ordering, those are
+worth words.
+
+New dependencies are a conversation, not a default. cargo-deny enforces
+licenses and advisories mechanically, but the real bar is: does this belong
+in an authenticator's trust base? Say in the PR what the crate buys us.
+
+For the Python side (`tools/rsk`): match the neighbouring modules — argparse
+subcommand groups via `register(sub)`, `die()` for errors, 4-space indents,
+dependencies provided by the flake (don't reach for pip).
+
+## Firmware changes bump bcdDevice
+
+Any change to device behavior bumps `config.device_release` in
+`firmware/src/main.rs` by one (hex). It's the build counter: `rsk inventory
+list` reports it, fleet records key on it, and "which build is this key
+actually running" stops being archaeology. Host-only changes (CLI, docs, CI)
+don't bump it — but a user-facing change to `tools/rsk` (the Python CLI) or
+`tools/tui` (the Rust TUI) **does** bump that package's own version
+(`tools/rsk/__init__.py`'s `__version__` / `tools/tui/Cargo.toml`'s `version`):
+`pipx` / `pip` / a published `uvx` install key off it, so an unbumped tool change
+leaves those users on a stale build — e.g. an old `rsk led` silently mis-parsing
+a new device's config block. (For local dev, run current source with `uv run
+--project tools rsk …` or `nix develop` → `rsk`; `uvx --from tools/` caches the
+built env regardless of version — `uv cache clean` busts it.)
+
+Don't confuse it with the **anti-rollback epoch** — a separate, much coarser
+number that is *not* in `main.rs`. The epoch is a `picotool seal --rollback N`
+argument applied when you flash, and it advances only for a release a
+downgrade would reopen (a fixed exploitable bug), never per change: the OTP
+thermometer has 48 steps for the board's life. So a PR doesn't "bump" it —
+at most it flags that the next release should. See
+[docs/production.md](docs/production.md#stage-3--anti-rollback-optional),
+stage 3.
+
+## Tests
+
+- **Host**: `cargo test` across the workspace crates — part of the gate, runs
+  everywhere, no hardware.
+- **On-device**: `tests/*.py`. Most of them need no board — the emulator
+  (`tools/emu`) runs the same applet crates on a socket, and one command sweeps
+  every suite that does not need real USB:
+
+  ```sh
+  nix develop -c ./scripts/emu-suites.sh
+  ```
+
+  CI runs exactly that, on every PR. Against a board, flash the **no-touch test
+  build** first (otherwise every makeCredential waits for a finger that never
+  comes). See [docs/testing.md](docs/testing.md) and `tools/emu/README.md`.
+- **Fuzzing**: every external-facing parser has a target —
+  `nix develop .#fuzz -c cargo fuzz run <target>`. New parser, new target;
+  a fuzz target that found nothing is still evidence.
+
+A protocol-visible change should come with a test at the level where it's
+visible: a host test if the logic is host-testable, a `tests/` script if only
+the real USB stack exercises it.
+
+## Docs
+
+The prose docs live in `docs/` (plain Markdown) and are also published as an
+mdBook site — `docs/SUMMARY.md` is the nav, `book.toml` is the config. Diagrams
+are Mermaid code blocks. Preview and check them from the dev shell:
+
+```sh
+./scripts/docs.sh serve     # live preview at localhost:3000
+./scripts/docs.sh check     # build + offline broken-link check (run before a docs PR)
+```
+
+Keep the README short — it's the entry point; put detail in `docs/` and link to
+it. The site deploys on push to `main` via `.github/workflows/pages.yml`.
+
+## Commits and PRs
+
+Commit subjects use the zone prefix you see in `git log` — `fido:`, `piv:`,
+`rsk:` (host CLI), `docs:`, a crate or area name for anything else
+(`fido,piv:` when one change genuinely spans two). History reads as a
+changelog; keep it that way. Signed commits are appreciated but not required.
+
+Small PRs merge fast. One topic per PR; refactors separate from behavior
+changes; the PR template's checklist is short on purpose — if a box doesn't
+apply, delete it rather than ticking it on faith.
+
+If a change touches the protocol surface or persistent flash layout, expect
+questions about upgrade behavior: what happens to a device that already has
+data written by the previous build? "It keeps working" needs to be true and
+ideally demonstrated.
+
+## License
+
+AGPL-3.0-only, same as upstream pico-keys. By contributing you agree your
+work is licensed under it. Keep the SPDX headers, don't vendor incompatible
+code, and if a file derives from someone else's work, say so where the file
+says it.

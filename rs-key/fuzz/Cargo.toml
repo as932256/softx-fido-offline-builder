@@ -1,0 +1,491 @@
+[package]
+name = "rsk-fuzz"
+version = "0.0.0"
+license = "AGPL-3.0-only"
+edition = "2024"
+publish = false
+
+[package.metadata]
+cargo-fuzz = true
+
+[dependencies]
+libfuzzer-sys = "0.4"
+rsk-sdk = { path = "../crates/rsk-sdk" }
+rsk-fs = { path = "../crates/rsk-fs", features = ["test-util"] }
+rsk-usb = { path = "../crates/rsk-usb" }
+rsk-crypto = { path = "../crates/rsk-crypto" }
+# test-util: FidoState::establish_mse_for_test, to start past the MSE handshake.
+rsk-fido = { path = "../crates/rsk-fido", features = ["test-util"] }
+rsk-openpgp = { path = "../crates/rsk-openpgp" }
+# The EC key type the two openpgp_ec* targets drive directly (`PrivKey` over
+# `Curve`); the applet no longer owns it, only its algorithm-attribute mapping.
+rsk-ec = { path = "../crates/rsk-ec" }
+# The RSA layer the openpgp_key_load target fuzzes directly: the import-side key
+# rebuild (`rsa_from_pqe`).
+rsk-rsa = { path = "../crates/rsk-rsa" }
+rsk-devconf = { path = "../crates/rsk-devconf", features = ["test-util"] }
+rsk-mgmt = { path = "../crates/rsk-mgmt" }
+rsk-oath = { path = "../crates/rsk-oath" }
+# test-util: SlotRecord::from_bytes, the one way to seal a record the fuzzer chose.
+rsk-otp = { path = "../crates/rsk-otp", features = ["test-util"] }
+# otp_slot_seal reads a slot back through rsk-otp's seal, which unseals only
+# into a Secret.
+rsk-secret = { path = "../crates/rsk-secret" }
+rsk-phy = { path = "../crates/rsk-phy" }
+rsk-piv = { path = "../crates/rsk-piv" }
+rsk-rescue = { path = "../crates/rsk-rescue" }
+# The applet wiring the firmware and `tools/emu` both run — registration order,
+# the capability gating, reset_card/reset_chaining, the CTAPHID config surface.
+# cross_applet used to hand-roll a five-applet dispatcher of its own, and a second
+# copy of the routing rules is the drift this crate exists to prevent. `display`
+# only adds `pin_ref_ready` / `reset_chaining`; the dispatch path is unchanged.
+rsk-device = { path = "../crates/rsk-device", features = ["display"] }
+# The seventh applet's AID and its `Platform`, for the same target's applet set.
+rsk-vendor = { path = "../crates/rsk-vendor" }
+# The store the device runs. `power_cut` used to torture a hand-written mirror of
+# it; a mirror can only be as right as whoever last synced it, and this one had
+# already drifted (no `last_error`, no `compact`, one missing counter FID).
+rsk-store = { path = "../crates/rsk-store" }
+# sha512_diff differential-fuzzes this fast SHA-512/384 against `sha2` below.
+rsk-sha512 = { path = "../crates/rsk-sha512" }
+# rsk-ui is the host-testable trusted-display logic; display_label fuzzes its
+# Label sanitizer + the confirm-screen renderer, which needs the DrawTarget trait.
+rsk-ui = { path = "../crates/rsk-ui" }
+embedded-graphics = { version = "0.8", default-features = false }
+# fido_cred_pqc drives CredKey::cose_public, which encodes into a minicbor Encoder.
+minicbor = { version = "2.2", default-features = false }
+# The piv_apdu seed runs the AES-192 management-key auth dance host-side.
+aes = { version = "0.8", default-features = false }
+# Independent references for sha256_diff and sha512_diff; digest 0.10 keeps
+# their streaming APIs compatible with the facade's software hash cores.
+sha2 = { version = "0.10", default-features = false }
+# openpgp_key_load reconstructs an RSA key from attacker MPIs and checks n == p*q
+# against a plain BigUint multiply — the same bignum rsk-rsa is arithmetic over.
+num-bigint-dig = { version = "0.8.6", default-features = false, features = ["i128", "prime", "zeroize"] }
+# power_cut: the real on-device storage stack (pinned to the firmware's
+# version) over sequential-storage's power-cut-injecting mock flash (`_test`).
+sequential-storage = { version = "=8.0.0", features = ["_test"] }
+embedded-storage-async = "0.4"
+embassy-futures = "0.1"
+
+[features]
+# The shipped build flavours, forwarded exactly as firmware/Cargo.toml forwards
+# them: identical names let a target carry the applet crate's own
+# `cfg(feature = "…")` rather than ask which union it is in (cross_applet does).
+advertise-pqc = ["rsk-fido/advertise-pqc"]
+fips-profile = ["rsk-fido/fips-profile", "rsk-piv/fips-profile"]
+strong-pin = ["rsk-fido/strong-pin"]
+strict-up = ["rsk-fido/strict-up"]
+always-uv = ["rsk-fido/always-uv"]
+# `rsk-device/display` is on for every config here (the dependency line above), so
+# its display-only paths are fuzzed in every flavour, strict-config included.
+strict-config = [
+    "rsk-mgmt/strict-config",
+    "rsk-fido/strict-config",
+    "rsk-otp/strict-config",
+    "rsk-vendor/strict-config",
+    "rsk-device/strict-config",
+]
+# All six at once — the second config the deep-checks `fuzz` and `miri` rows run;
+# one union and not six configs because they are additive and no crate refuses a
+# combination. `largeblob-ext` is out: CTAP 2.3 §12.4 forbids serving both
+# large-blob designs, so it WITHDRAWS command 0x0C instead of adding to it, and
+# would take the 2.1 path out of the fuzzed set.
+flavours = [
+    "advertise-pqc",
+    "fips-profile",
+    "strong-pin",
+    "strict-up",
+    "always-uv",
+    "strict-config",
+]
+
+[[bin]]
+name = "apdu"
+path = "fuzz_targets/apdu.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "tlv"
+path = "fuzz_targets/tlv.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "fs_meta"
+path = "fuzz_targets/fs_meta.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "ctaphid"
+path = "fuzz_targets/ctaphid.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "ctaphid_roundtrip"
+path = "fuzz_targets/ctaphid_roundtrip.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "base64url"
+path = "fuzz_targets/base64url.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "aes_gcm"
+path = "fuzz_targets/aes_gcm.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "chachapoly"
+path = "fuzz_targets/chachapoly.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "fido_cbor"
+path = "fuzz_targets/fido_cbor.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "fido_vendor"
+path = "fuzz_targets/fido_vendor.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "fido_cred"
+path = "fuzz_targets/fido_cred.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "fido_cred_ext"
+path = "fuzz_targets/fido_cred_ext.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "fido_hmac_secret"
+path = "fuzz_targets/fido_hmac_secret.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "fido_credmgmt"
+path = "fuzz_targets/fido_credmgmt.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "fido_u2f"
+path = "fuzz_targets/fido_u2f.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "pin_kdf"
+path = "fuzz_targets/pin_kdf.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "pinproto"
+path = "fuzz_targets/pinproto.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "fido_largeblobs"
+path = "fuzz_targets/fido_largeblobs.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "openpgp_import"
+path = "fuzz_targets/openpgp_import.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "openpgp_apdu"
+path = "fuzz_targets/openpgp_apdu.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "ccid"
+path = "fuzz_targets/ccid.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "openpgp_ecdh"
+path = "fuzz_targets/openpgp_ecdh.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "openpgp_ec_key"
+path = "fuzz_targets/openpgp_ec_key.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "drbg"
+path = "fuzz_targets/drbg.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "pqc"
+path = "fuzz_targets/pqc.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "mldsa_verify"
+path = "fuzz_targets/mldsa_verify.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "mldsa_roundtrip"
+path = "fuzz_targets/mldsa_roundtrip.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "fido_cred_pqc"
+path = "fuzz_targets/fido_cred_pqc.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "display_label"
+path = "fuzz_targets/display_label.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "mgmt_apdu"
+path = "fuzz_targets/mgmt_apdu.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "mgmt_config"
+path = "fuzz_targets/mgmt_config.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "oath_apdu"
+path = "fuzz_targets/oath_apdu.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "otp_apdu"
+path = "fuzz_targets/otp_apdu.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "otp_hid"
+path = "fuzz_targets/otp_hid.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "piv_apdu"
+path = "fuzz_targets/piv_apdu.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "rescue_apdu"
+path = "fuzz_targets/rescue_apdu.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "phy_tlv"
+path = "fuzz_targets/phy_tlv.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "seed_blob"
+path = "fuzz_targets/seed_blob.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "cross_applet"
+path = "fuzz_targets/cross_applet.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "fido_session"
+path = "fuzz_targets/fido_session.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "fs_ops"
+path = "fuzz_targets/fs_ops.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "power_cut"
+path = "fuzz_targets/power_cut.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "authenticated_store"
+path = "fuzz_targets/authenticated_store.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "kv_durability"
+path = "fuzz_targets/kv_durability.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "otp_slot_seal"
+path = "fuzz_targets/otp_slot_seal.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "keydev_seal"
+path = "fuzz_targets/keydev_seal.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "oath_otp_pin"
+path = "fuzz_targets/oath_otp_pin.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "sha256_diff"
+path = "fuzz_targets/sha256_diff.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "sha512_diff"
+path = "fuzz_targets/sha512_diff.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "ccid_secure_pin"
+path = "fuzz_targets/ccid_secure_pin.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "fido_audit_journal"
+path = "fuzz_targets/fido_audit_journal.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "openpgp_key_load"
+path = "fuzz_targets/openpgp_key_load.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "piv_info_read"
+path = "fuzz_targets/piv_info_read.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "otp_ticket"
+path = "fuzz_targets/otp_ticket.rs"
+test = false
+doc = false
+bench = false
+
+# Standalone workspace so the parent (thumbv8m) build never pulls these in.
+[workspace]
+
+# Same vendored sequential-storage patch as the root workspace, so the power_cut /
+# kv_durability fuzz targets exercise the exact KV code the firmware ships (see the
+# root Cargo.toml [patch] note + third_party/sequential-storage.patch).
+[patch.crates-io]
+crypto-bigint = { path = "../third_party/crypto-bigint" }
+p256 = { path = "../third_party/p256" }
+p384 = { path = "../third_party/p384" }
+sequential-storage = { path = "../third_party/sequential-storage" }
