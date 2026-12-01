@@ -32,40 +32,53 @@ source "$TMP_WORK/board.env"
 
 cd "$UPSTREAM_DIR"
 
-echo "==> [1/3] Building SoftX-FIDO unsigned default firmware (softx-fido-${RELEASE_LABEL}-default.uf2)"
+echo "==> [1/3] Building SoftX-FIDO unsigned default firmware (.uf2 + .elf)"
 DEFAULT_OUT="$(nix build --impure --no-link --print-out-paths -f "$TMP_WORK/default.nix")"
 cp "$DEFAULT_OUT/softx-fido-default.uf2" "$OUT_DIR/softx-fido-${RELEASE_LABEL}-default.uf2"
-chmod 644 "$OUT_DIR/softx-fido-${RELEASE_LABEL}-default.uf2"
+cp "$DEFAULT_OUT/softx-fido-default.elf" "$OUT_DIR/softx-fido-${RELEASE_LABEL}-default.elf"
+chmod 644 \
+  "$OUT_DIR/softx-fido-${RELEASE_LABEL}-default.uf2" \
+  "$OUT_DIR/softx-fido-${RELEASE_LABEL}-default.elf"
 
-echo "==> [2/3] Building SoftX-FIDO unsigned hardened firmware (softx-fido-${RELEASE_LABEL}-hardened.uf2)"
+echo "==> [2/3] Building SoftX-FIDO unsigned hardened firmware (.uf2 + .elf)"
 HARDENED_OUT="$(nix build --impure --no-link --print-out-paths -f "$TMP_WORK/hardened.nix")"
 cp "$HARDENED_OUT/softx-fido-hardened.uf2" "$OUT_DIR/softx-fido-${RELEASE_LABEL}-hardened.uf2"
-chmod 644 "$OUT_DIR/softx-fido-${RELEASE_LABEL}-hardened.uf2"
+cp "$HARDENED_OUT/softx-fido-hardened.elf" "$OUT_DIR/softx-fido-${RELEASE_LABEL}-hardened.elf"
+chmod 644 \
+  "$OUT_DIR/softx-fido-${RELEASE_LABEL}-hardened.uf2" \
+  "$OUT_DIR/softx-fido-${RELEASE_LABEL}-hardened.elf"
 
-echo "==> [3/3] Building matching 2 MiB rsk-wipe erase tool (softx-fido-${RELEASE_LABEL}-rsk-wipe.uf2)"
+echo "==> [3/3] Building matching 2 MiB rsk-wipe erase tool (.uf2 + .elf)"
+WIPE_ELF="$OUT_DIR/softx-fido-${RELEASE_LABEL}-rsk-wipe.elf"
 WIPE_UF2="$OUT_DIR/softx-fido-${RELEASE_LABEL}-rsk-wipe.uf2"
 nix develop --no-write-lock-file -c bash -c "
   set -euo pipefail
   cargo build --locked --release --target thumbv8m.main-none-eabihf -p rsk-wipe
-  picotool uf2 convert target/thumbv8m.main-none-eabihf/release/rsk-wipe -t elf \"$WIPE_UF2\"
+  cp target/thumbv8m.main-none-eabihf/release/rsk-wipe \"$WIPE_ELF\"
+  chmod 644 \"$WIPE_ELF\"
+  picotool uf2 convert \"$WIPE_ELF\" -t elf \"$WIPE_UF2\"
+  chmod 644 \"$WIPE_UF2\"
 "
 
-echo "==> Verifying UF2 outputs with picotool info -a"
+echo "==> Verifying UF2 and ELF outputs with picotool info -a"
 nix develop --no-write-lock-file -c bash -c "
   set -euo pipefail
-  for uf2 in \
+  for artifact in \
     \"$OUT_DIR/softx-fido-${RELEASE_LABEL}-default.uf2\" \
+    \"$OUT_DIR/softx-fido-${RELEASE_LABEL}-default.elf\" \
     \"$OUT_DIR/softx-fido-${RELEASE_LABEL}-hardened.uf2\" \
-    \"$OUT_DIR/softx-fido-${RELEASE_LABEL}-rsk-wipe.uf2\"; do
-    test -s \"\$uf2\"
-    echo \"--- \$(basename \"\$uf2\") ---\"
-    picotool info -a \"\$uf2\"
+    \"$OUT_DIR/softx-fido-${RELEASE_LABEL}-hardened.elf\" \
+    \"$OUT_DIR/softx-fido-${RELEASE_LABEL}-rsk-wipe.uf2\" \
+    \"$OUT_DIR/softx-fido-${RELEASE_LABEL}-rsk-wipe.elf\"; do
+    test -s \"\$artifact\"
+    echo \"--- \$(basename \"\$artifact\") ---\"
+    picotool info -a \"\$artifact\"
   done
 "
 
 (
   cd "$OUT_DIR"
-  sha256sum ./*.uf2 > SHA256SUMS.txt
+  sha256sum ./*.uf2 ./*.elf > SHA256SUMS.txt
 )
 
 ls -lh "$OUT_DIR"

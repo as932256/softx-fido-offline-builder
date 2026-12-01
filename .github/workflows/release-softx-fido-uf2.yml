@@ -131,7 +131,7 @@ jobs:
           echo "Resolved upstream: $UPSTREAM_REF ($UPSTREAM_SHA) -> $RELEASE_TAG (should_build=$SHOULD_BUILD)"
 
   build-and-release:
-    name: Build Unsigned SoftX-FIDO UF2 & Publish Release
+    name: Build Unsigned SoftX-FIDO UF2 & ELF & Publish Release
     needs: check-upstream
     if: needs.check-upstream.outputs.should_build == 'true'
     runs-on: ubuntu-latest
@@ -175,7 +175,7 @@ jobs:
           key: cargo-${{ runner.os }}-${{ hashFiles('upstream-rs-key/Cargo.lock', 'upstream-rs-key/flake.lock') }}
           restore-keys: cargo-${{ runner.os }}-
 
-      - name: Build SoftX-FIDO unsigned UF2 firmware
+      - name: Build SoftX-FIDO unsigned UF2 & ELF artifacts
         env:
           RELEASE_LABEL: ${{ needs.check-upstream.outputs.release_label }}
         run: |
@@ -201,37 +201,48 @@ jobs:
         run: |
           set -euo pipefail
 
-          cat > /tmp/release-notes.md <<EOF
-          ## SoftX-FIDO 未签名（未加密）UF2 固件 · \`${RELEASE_LABEL}\`
+          cat > /tmp/release-notes.tmpl <<'EOF'
+          ## SoftX-FIDO 未签名（未加密）固件 · `${RELEASE_LABEL}`
 
-          本 Release 自动同步跟踪上游 [**TheMaxMur/RS-Key**](https://github.com/TheMaxMur/RS-Key)（版本：[\`${UPSTREAM_TITLE}\`](${UPSTREAM_URL})，Commit：\`${UPSTREAM_SHA}\`），并注入 \`boards/softx-fido.toml\` 硬件配置直接编译生成。
+          本 Release 自动同步跟踪上游 [**TheMaxMur/RS-Key**](https://github.com/TheMaxMur/RS-Key)（版本：[`${UPSTREAM_TITLE}`](${UPSTREAM_URL})，Commit：`${UPSTREAM_SHA}`），并注入 `boards/softx-fido.toml` 硬件配置直接编译生成。同时提供可直接刷入的 `.uf2` 与供本地 Secure Boot 私钥签名的 `.elf`。
 
           ### 硬件规格
-          - **主控 / Flash**：\`RP2354A\` / \`2 MiB Flash\` / \`896 KiB KVMAIN\`
-          - **指示灯**：\`GPIO25\` 单色 LED（\`gpio\` 驱动）
-          - **物理确认键**：\`SW1\`（\`BOOTSEL\`）
-          - **USB 身份**：\`RSKey\`（\`0x1209:0xF1D2\` / \`0x1209:0x0001\`，随上游版本）
+          - **主控 / Flash**：`RP2354A` / `2 MiB Flash` / `896 KiB KVMAIN`
+          - **指示灯**：`GPIO25` 单色 LED（`gpio` 驱动）
+          - **物理确认键**：`SW1`（`BOOTSEL`）
+          - **USB 身份**：`RSKey`（`0x1209:0xF1D2` / `0x1209:0x0001`，随上游版本）
 
           ---
 
-          ### 附件说明（均为未签名 / 未加密 \`.uf2\`，可直接拖入刷机）
+          ### 附件说明
 
-          | 文件名 | 说明 | 适用人群 |
+          | 文件名 | 格式 / 用途 | 适用人群 |
           |---|---|---|
-          | \`softx-fido-${RELEASE_LABEL}-default.uf2\` | **标准版固件**：4 位及以上 PIN，兼容 \`ykman\` / \`rsk\` / \`PicoForge\` 常规管理 | **绝大多数用户推荐** |
-          | \`softx-fido-${RELEASE_LABEL}-hardened.uf2\` | **加固版固件**：启用 \`strong-pin\` + \`strict-config\`（强制 6 位以上强 PIN，拒绝未授权配置写入） | 更高安全策略需求 |
-          | \`softx-fido-${RELEASE_LABEL}-rsk-wipe.uf2\` | **2 MiB 擦除工具**：刷入后清空 Flash 并自动重启回 BOOTSEL 模式 | 需要重置清空板子时使用 |
-          | \`SHA256SUMS.txt\` | 各 \`.uf2\` 文件 SHA-256 校验值 | 校验下载完整性 |
+          | `softx-fido-${RELEASE_LABEL}-default.uf2` / `.elf` | **标准版固件**：4 位及以上 PIN，兼容 `ykman` / `rsk` / `PicoForge` 常规管理 | **绝大多数用户推荐** |
+          | `softx-fido-${RELEASE_LABEL}-hardened.uf2` / `.elf` | **加固版固件**：启用 `strong-pin` + `strict-config`（强制 6 位以上强 PIN，拒绝未授权配置写入） | 更高安全策略需求 |
+          | `softx-fido-${RELEASE_LABEL}-rsk-wipe.uf2` / `.elf` | **2 MiB 擦除工具**：刷入后清空 Flash 并自动重启回 BOOTSEL 模式 | 需要重置清空板子时使用 |
+          | `SHA256SUMS.txt` | 所有 `.uf2` / `.elf` 文件 SHA-256 校验值 | 校验下载完整性 |
 
           ---
 
-          ### 刷入方法
-          1. 按住板载 **\`SW1\`（BOOTSEL）** 按钮不放，将板子插入电脑 USB；
-          2. 电脑弹出名为 **\`RP2350\`** 的 U 盘；
-          3. 将下载好的 \`.uf2\` 文件直接拖入该 U 盘，板子会自动重启生效。
+          ### 用法一：直接刷入未签名 `.uf2`（可逆、无需 OTP）
+          1. 按住板载 **`SW1`（BOOTSEL）** 按钮不放，将板子插入电脑 USB；
+          2. 电脑弹出名为 **`RP2350`** 的 U 盘；
+          3. 将下载好的 `.uf2` 文件直接拖入该 U 盘，板子会自动重启生效。
 
-          > **安全说明**：本固件为**未做 Secure Boot 签名（未加密）**版本，刷机时无需 OTP 熔丝配置，也不包含 \`no-touch\`（所有认证/签名仍需按一下 \`SW1\` 物理确认）。如果你需要离线生成私钥并启用芯片级 Secure Boot + OTP 熔丝锁定，请切换到仓库的 \`tests\` 分支使用原离线 Docker 编译机。
+          ### 用法二：用 `.elf` 在本地私钥签名（开启 Secure Boot）
+          > 需使用 RS-Key 带 ECDSA 补丁的 `picotool`（直接从 `.elf` 签名再转 `.uf2`，不要直接签 `.uf2`）。可下载 `.elf` 后运行仓库中的 `scripts/sign-local.sh`（在 Linux / WSL2 + Nix 环境下运行 `nix develop github:TheMaxMur/RS-Key -c bash scripts/sign-local.sh --firmware softx-fido-${RELEASE_LABEL}-default.elf --wipe softx-fido-${RELEASE_LABEL}-rsk-wipe.elf`）。
+
+          > **安全说明**：本 Release 中的 `.uf2` 与 `.elf` 均为**未做 Secure Boot 签名（未加密）**产物，不包含 `no-touch`（所有认证仍需按一下 `SW1` 物理确认）。如需完整一体化容器化产线，请切换至仓库的 `tests` 分支。
           EOF
+
+          python3 -c '
+          import os, pathlib
+          text = pathlib.Path("/tmp/release-notes.tmpl").read_text(encoding="utf-8")
+          for k in ("RELEASE_LABEL", "UPSTREAM_TITLE", "UPSTREAM_URL", "UPSTREAM_SHA"):
+              text = text.replace("${" + k + "}", os.environ[k])
+          pathlib.Path("/tmp/release-notes.md").write_text(text, encoding="utf-8")
+          '
 
           if gh release view "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
             gh release upload "$RELEASE_TAG" dist/* --clobber --repo "$GITHUB_REPOSITORY"
