@@ -10,18 +10,16 @@ RUN mkdir -p /etc/nix /opt/nix-profiles /opt/cargo-home /opt/cargo-vendor /opt/c
 WORKDIR /opt/rs-key
 COPY rs-key/ /opt/rs-key/
 
-# Normalize shell script line endings in case host checkout used CRLF
-RUN find /opt/rs-key/scripts -type f -name '*.sh' -exec sed -i 's/\r$//' {} + && \
-    chmod +x /opt/rs-key/scripts/*.sh
-
 # 1. Materialize & pin the slim offlineBuilder Nix devShell closure (rustc 1.99.1, patched picotool, arm-none-eabi-gcc, flip-link, openssl, rskPython)
 # 2. Capture the post-shellHook exported environment (including rust-lld sysroot PATH) so offline runtime works instantaneously
 RUN nix develop /opt/rs-key#offlineBuilder --profile /nix/var/nix/profiles/rsk-offline-builder --command bash -c \
     'export -p | grep -vE "^declare -x (PWD|OLDPWD|SHLVL|_)=" > /opt/rsk-dev-env.sh'
 
-# 3. Vendor all crates.io and pinned git crates (embassy, rp-pac) into /opt/cargo-vendor and enforce offline Cargo
+# 3. Normalize script line endings using Nix-provided find/sed, vendor all crates, and enforce offline Cargo
 RUN bash -lc 'set -euo pipefail; \
     set +u; source /opt/rsk-dev-env.sh; set -u; \
+    find /opt/rs-key/scripts -type f -name "*.sh" -exec sed -i "s/\x0d//g" {} +; \
+    chmod +x /opt/rs-key/scripts/*.sh; \
     mkdir -p "${TMPDIR:-/tmp}"; \
     for ca in "${NIX_SSL_CERT_FILE:-}" /etc/ssl/certs/ca-certificates.crt /etc/ssl/certs/ca-bundle.crt; do \
       if [ -n "$ca" ] && [ -f "$ca" ]; then export CARGO_HTTP_CAINFO="$ca"; export SSL_CERT_FILE="$ca"; break; fi; \
@@ -46,8 +44,10 @@ RUN bash -lc 'set -euo pipefail; \
     rm -rf "$tmpd"'
 
 COPY builder/ /opt/builder/
-RUN sed -i 's/\r$//' /opt/builder/entrypoint.sh && \
-    chmod +x /opt/builder/entrypoint.sh /opt/builder/*.py
+RUN bash -lc 'set -euo pipefail; \
+    set +u; source /opt/rsk-dev-env.sh; set -u; \
+    sed -i "s/\x0d//g" /opt/builder/entrypoint.sh; \
+    chmod +x /opt/builder/entrypoint.sh /opt/builder/*.py'
 
 ENV RSK_SOURCE_DIR=/opt/rs-key \
     RSK_DEV_ENV=/opt/rsk-dev-env.sh \
