@@ -2,6 +2,10 @@
 /upstream-rs-key/
 /*.uf2
 /*.elf
+/web-host/bin/
+/web-host/keys/
+/web-host/output/
+/web-host/downloads/
 __pycache__/
 *.py[cod]
 .DS_Store
