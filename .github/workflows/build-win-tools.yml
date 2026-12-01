@@ -29,18 +29,18 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Setup MSYS2 MinGW64 toolchain
+      - name: Setup MSYS2 UCRT64 toolchain
         uses: msys2/setup-msys2@v2
         with:
-          msystem: MINGW64
-          update: false
+          msystem: UCRT64
+          update: true
           install: >-
             git
-            mingw-w64-x86_64-gcc
-            mingw-w64-x86_64-cmake
-            mingw-w64-x86_64-ninja
-            mingw-w64-x86_64-libusb
-            mingw-w64-x86_64-openssl
+            mingw-w64-ucrt-x86_64-gcc
+            mingw-w64-ucrt-x86_64-cmake
+            mingw-w64-ucrt-x86_64-ninja
+            mingw-w64-ucrt-x86_64-libusb
+            mingw-w64-ucrt-x86_64-openssl
 
       - name: Clone pico-sdk & picotool (2.3.1)
         run: |
@@ -80,7 +80,9 @@ jobs:
           cmake --build "$BUILD_DIR" --parallel
           cmake --install "$BUILD_DIR"
           "$BUILD_DIR/rsk-signature-tests.exe"
-          ldd "$DIST_DIR/picotool/picotool.exe" || true
+          ldd "$DIST_DIR/picotool/picotool.exe" | awk '/\/ucrt64\/bin\// {print $3}' | while read -r dll; do
+            cp -v "$dll" "$DIST_DIR/picotool/"
+          done
           ls -lh "$DIST_DIR/picotool"
 
       - name: Verify standalone picotool.exe & ECDSA ELF signing on clean PATH
@@ -102,7 +104,7 @@ jobs:
           $repo = $env:GITHUB_REPOSITORY
           $tmpDir = Join-Path $env:RUNNER_TEMP 'sign-smoke'
           New-Item -ItemType Directory -Force -Path $tmpDir | Out-Null
-          $openssl = 'C:\msys64\mingw64\bin\openssl.exe'
+          $openssl = 'C:\msys64\ucrt64\bin\openssl.exe'
           & $openssl ecparam -genkey -name secp256k1 -noout -out (Join-Path $tmpDir 'key.pem')
 
           $fwTag = gh release list --repo $repo --limit 20 --json tagName --jq '[.[] | select(.tagName | startswith("softx-fido-"))][0].tagName' 2>$null
