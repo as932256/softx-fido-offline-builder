@@ -5,12 +5,6 @@ diff --git a/bintool/bintool.cpp b/bintool/bintool.cpp
 index 487eed0..952e1a1 100644
 --- a/bintool/bintool.cpp
 +++ b/bintool/bintool.cpp
-@@ -1,4 +1,4 @@
--﻿#include <iostream>
-+#include <iostream>
- #include <memory>
- #include <iostream>
- #include <fstream>
 @@ -690,10 +690,12 @@ void hash_andor_sign_block(block *new_block, const public_t public_key, const pr
              e = rand();
          }
@@ -29,12 +23,6 @@ diff --git a/bintool/mbedtls_wrapper.c b/bintool/mbedtls_wrapper.c
 index d975a3c..45ba606 100644
 --- a/bintool/mbedtls_wrapper.c
 +++ b/bintool/mbedtls_wrapper.c
-@@ -1,4 +1,4 @@
--﻿#include "mbedtls_wrapper.h"
-+#include "mbedtls_wrapper.h"
- #include <string.h>
- #include <stdio.h>
- #include <time.h>
 @@ -99,7 +99,6 @@ void mb_aes256_buffer(const uint8_t *data, size_t len, uint8_t *data_out, const
  }
  
