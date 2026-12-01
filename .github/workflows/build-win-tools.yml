@@ -83,6 +83,9 @@ jobs:
           ldd "$DIST_DIR/picotool/picotool.exe" | awk '/\/ucrt64\/bin\// {print $3}' | while read -r dll; do
             cp -v "$dll" "$DIST_DIR/picotool/"
           done
+          if command -v openssl >/dev/null 2>&1; then
+            echo "MSYS_OPENSSL=$(cygpath -w "$(command -v openssl)")" >> "$GITHUB_ENV"
+          fi
           ls -lh "$DIST_DIR/picotool"
 
       - name: Verify standalone picotool.exe & ECDSA ELF signing on clean PATH
@@ -104,8 +107,17 @@ jobs:
           $repo = $env:GITHUB_REPOSITORY
           $tmpDir = Join-Path $env:RUNNER_TEMP 'sign-smoke'
           New-Item -ItemType Directory -Force -Path $tmpDir | Out-Null
-          $openssl = 'C:\msys64\ucrt64\bin\openssl.exe'
+          $opensslCandidates = @(
+            $env:MSYS_OPENSSL,
+            'C:\Program Files\Git\usr\bin\openssl.exe',
+            'C:\Program Files\Git\mingw64\bin\openssl.exe',
+            (Get-Command openssl -ErrorAction SilentlyContinue | Select-Object -ExpandProperty Source -ErrorAction SilentlyContinue)
+          ) | Where-Object { $_ -and (Test-Path $_) }
+          $openssl = $opensslCandidates | Select-Object -First 1
+          if (-not $openssl) { throw "Unable to locate openssl.exe for smoke test" }
+          Write-Host "Using OpenSSL: $openssl"
           & $openssl ecparam -genkey -name secp256k1 -noout -out (Join-Path $tmpDir 'key.pem')
+          if ($LASTEXITCODE -ne 0) { throw "openssl ecparam failed" }
 
           $fwTag = gh release list --repo $repo --limit 20 --json tagName --jq '[.[] | select(.tagName | startswith("softx-fido-"))][0].tagName' 2>$null
           if ($LASTEXITCODE -eq 0 -and $fwTag) {
