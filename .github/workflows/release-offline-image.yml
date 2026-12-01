@@ -55,16 +55,28 @@ jobs:
           test -f /tmp/ci-smoke/output/*/firmware-signed.uf2
           test -f /tmp/ci-smoke/output/*/rsk-wipe-signed.uf2
           test -f /tmp/ci-smoke/output/*/otp_secureboot.json
-          # Also verify Web Console starts cleanly offline and serves /api/state
-          docker run -d --name ci-web-smoke --network none -p 127.0.0.1:8765:8765 \
+          # Also verify Web Console starts cleanly in --network none and serves /api/state locally
+          docker run -d --name ci-web-smoke --network none \
             -v /tmp/ci-smoke/keys:/data/keys \
             -v /tmp/ci-smoke/output:/data/output \
             softx-rskey-offline-builder:v1 web
-          for i in $(seq 1 20); do
-            if curl -fsS http://127.0.0.1:8765/api/health >/dev/null 2>&1; then break; fi
-            sleep 1
-          done
-          curl -fsS http://127.0.0.1:8765/api/state | grep -q '"softx-fido"'
+          docker exec ci-web-smoke bash -lc '
+            set -euo pipefail; set +u; source /opt/rsk-dev-env.sh; set -u
+            python3 -c "
+import time, urllib.request
+for _ in range(20):
+    try:
+        with urllib.request.urlopen(\"http://127.0.0.1:8765/api/state\", timeout=2) as r:
+            body = r.read().decode()
+            assert \"softx-fido\" in body, body[:200]
+            print(\"Web API smoke OK\")
+            break
+    except Exception:
+        time.sleep(1)
+else:
+    raise SystemExit(\"Web API did not respond\")
+"
+          '
           docker rm -f ci-web-smoke
           sudo rm -rf /tmp/ci-smoke
 
