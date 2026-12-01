@@ -154,7 +154,9 @@ jobs:
           Copy-Item -Recurse -Force (Join-Path $env:RUNNER_TEMP 'picotool-dist\picotool\*') (Join-Path $wh 'bin')
 
           $csc = 'C:\Windows\Microsoft.NET\Framework64\v4.0.30319\csc.exe'
-          & $csc /nologo /target:exe /optimize+ /out:(Join-Path $wh 'bin\RskWebHost.exe') /reference:System.Web.Extensions.dll (Join-Path $wh 'src\RskWebHost.cs')
+          $outExe = Join-Path $wh 'bin\RskWebHost.exe'
+          $srcCs = Join-Path $wh 'src\RskWebHost.cs'
+          & $csc /nologo /target:exe /optimize+ "/out:$outExe" /reference:System.Web.Extensions.dll "$srcCs"
           if ($LASTEXITCODE -ne 0) { throw "csc compilation failed" }
 
           $outDir = Join-Path $env:RUNNER_TEMP 'release-out'
@@ -163,7 +165,7 @@ jobs:
           $zipPath = Join-Path $outDir 'softx-fido-web-host-win64.zip'
           Compress-Archive -Path $wh -DestinationPath $zipPath -Force
 
-          Get-ChildItem $outDir | ForEach-Object {
+          Get-ChildItem $outDir -File | ForEach-Object {
             $h = (Get-FileHash $_.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
             "$h  $($_.Name)"
           } | Set-Content -Path (Join-Path $outDir 'SHA256SUMS.txt') -Encoding UTF8
@@ -191,10 +193,18 @@ jobs:
           $notesFile = Join-Path $env:RUNNER_TEMP 'win-tools-notes.md'
           Set-Content -Path $notesFile -Value $notes -Encoding UTF8
 
+          $prevEap = $ErrorActionPreference
+          $ErrorActionPreference = 'Continue'
           gh release view $tag --repo $env:GITHUB_REPOSITORY *> $null
-          if ($LASTEXITCODE -eq 0) {
-            gh release upload $tag "$outDir\*" --clobber --repo $env:GITHUB_REPOSITORY
+          $releaseExists = ($LASTEXITCODE -eq 0)
+          $ErrorActionPreference = $prevEap
+          $releaseFiles = @(Get-ChildItem $outDir -File | ForEach-Object { $_.FullName })
+          if ($releaseExists) {
+            gh release upload $tag @releaseFiles --clobber --repo $env:GITHUB_REPOSITORY
+            if ($LASTEXITCODE -ne 0) { throw "gh release upload failed" }
             gh release edit $tag --notes-file $notesFile --latest=false --repo $env:GITHUB_REPOSITORY
+            if ($LASTEXITCODE -ne 0) { throw "gh release edit failed" }
           } else {
-            gh release create $tag "$outDir\*" --repo $env:GITHUB_REPOSITORY --title "SoftX-FIDO Windows Tools (Latest)" --notes-file $notesFile --latest=false
+            gh release create $tag @releaseFiles --repo $env:GITHUB_REPOSITORY --title "SoftX-FIDO Windows Tools (Latest)" --notes-file $notesFile --latest=false
+            if ($LASTEXITCODE -ne 0) { throw "gh release create failed" }
           }
