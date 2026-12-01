@@ -51,13 +51,14 @@ jobs:
           git -C "$SDK_DIR" -c core.autocrlf=false submodule update --init --depth 1 lib/mbedtls
           git clone -c core.autocrlf=false --depth 1 --branch 2.3.1 https://github.com/raspberrypi/picotool.git "$SRC_DIR"
 
-      - name: Apply RS-Key ECDSA DER patch & add signature tests
+      - name: Apply RS-Key ECDSA DER patch & flash-size permission fix
         run: |
           set -euo pipefail
           SRC_DIR="$(cygpath -m "$RUNNER_TEMP/picotool")"
           WS_DIR="$(cygpath -m "$GITHUB_WORKSPACE")"
           cd "$SRC_DIR"
           git apply --ignore-space-change --ignore-whitespace "$WS_DIR/patches/picotool-ecdsa.patch"
+          git apply --ignore-space-change --ignore-whitespace "$WS_DIR/patches/picotool-flash-size-perm.patch"
           cp "$WS_DIR/patches/picotool-signature-tests.c" rsk-signature-tests.c
           cat >> CMakeLists.txt <<'EOF'
           add_executable(rsk-signature-tests rsk-signature-tests.c)
@@ -188,7 +189,7 @@ jobs:
             '## SoftX-FIDO Windows 轻量网页上位机 & ECDSA 补丁版 picotool',
             '',
             '- `softx-fido-web-host-win64.zip`：免 Docker / 免 Nix / 免 Python 的 Windows 轻量网页上位机（内置 `RskWebHost.exe`、网页控制台与 ECDSA 补丁版 `picotool.exe`）。',
-            '- `picotool-ecdsa-win64.exe`：基于 `picotool 2.3.1` 并应用 [`patches/picotool-ecdsa.patch`](../../blob/main/patches/picotool-ecdsa.patch) 编译，已通过 81 组 ECDSA DER/RAW 矢量校验。'
+            '- `picotool-ecdsa-win64.exe`：基于 `picotool 2.3.1` 并应用 [`patches/picotool-ecdsa.patch`](../../blob/main/patches/picotool-ecdsa.patch) 与 [`patches/picotool-flash-size-perm.patch`](../../blob/main/patches/picotool-flash-size-perm.patch) 编译，已通过 81 组 ECDSA DER/RAW 矢量校验，并修复 2 MiB `NSBOOT(-)` 分区设备 `picotool load` 误触 `permission failure` 问题。'
           ) -join "`n"
           $notesFile = Join-Path $env:RUNNER_TEMP 'win-tools-notes.md'
           Set-Content -Path $notesFile -Value $notes -Encoding UTF8

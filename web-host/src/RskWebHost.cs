@@ -1684,6 +1684,26 @@ namespace SoftXFido.WebHost
             return info;
         }
 
+        private static bool IsRamUf2(string path)
+        {
+            try
+            {
+                using (var fs = File.OpenRead(path))
+                {
+                    if (fs.Length < 32) return false;
+                    byte[] hdr = new byte[32];
+                    if (fs.Read(hdr, 0, 32) != 32) return false;
+                    uint magic0 = BitConverter.ToUInt32(hdr, 0);
+                    uint addr = BitConverter.ToUInt32(hdr, 12);
+                    return magic0 == 0x0A324655u && addr >= 0x20000000u && addr < 0x30000000u;
+                }
+            }
+            catch
+            {
+                return false;
+            }
+        }
+
         public static Dictionary<string, object> FlashUf2(string uf2Path, bool rebootAfter)
         {
             string full = ResolveAllowedInputFile(uf2Path);
@@ -1691,12 +1711,14 @@ namespace SoftXFido.WebHost
                 throw new UserErrorException(400, "只能刷入 .uf2 文件");
             RequireSingleBootsel();
 
+            bool ramExec = IsRamUf2(full) && rebootAfter;
             int ec;
-            string loadOut = RunPicotool("load -v " + ToolLocator.QuoteArg(full), out ec);
+            string loadCmd = (ramExec ? "load -v -x " : "load -v ") + ToolLocator.QuoteArg(full);
+            string loadOut = RunPicotool(loadCmd, out ec);
             if (ec != 0) throw new UserErrorException(500, "picotool load 刷写失败: " + loadOut);
 
             string rebootOut = "";
-            if (rebootAfter)
+            if (rebootAfter && !ramExec)
             {
                 int rc2;
                 rebootOut = RunPicotool("reboot", out rc2);
@@ -2202,9 +2224,6 @@ namespace SoftXFido.WebHost
         public static Dictionary<string, object> ListFiles()
         {
             var items = new List<Dictionary<string, object>>();
-            AddFiles(items, Program.DownloadsDir, "downloads");
-            string userDl = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "Downloads");
-            if (Directory.Exists(userDl)) AddFiles(items, userDl, "user-downloads");
             if (Directory.Exists(Program.OutputDir))
             {
                 string[] subDirs = Directory.GetDirectories(Program.OutputDir);
@@ -2213,10 +2232,25 @@ namespace SoftXFido.WebHost
                 for (int i = 0; i < Math.Min(subDirs.Length, 10); i++)
                     AddFiles(items, subDirs[i], "output/" + Path.GetFileName(subDirs[i]));
             }
+            if (Directory.Exists(Program.KeysDir))
+            {
+                string[] keyDirs = Directory.GetDirectories(Program.KeysDir);
+                Array.Sort(keyDirs, StringComparer.OrdinalIgnoreCase);
+                for (int i = 0; i < keyDirs.Length; i++)
+                    AddFiles(items, keyDirs[i], "keys/" + Path.GetFileName(keyDirs[i]), true);
+            }
+            AddFiles(items, Program.DownloadsDir, "downloads");
+            string userDl = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "Downloads");
+            if (Directory.Exists(userDl)) AddFiles(items, userDl, "user-downloads", true);
             return new Dictionary<string, object> { { "ok", true }, { "files", items } };
         }
 
         private static void AddFiles(List<Dictionary<string, object>> items, string dir, string source)
+        {
+            AddFiles(items, dir, source, false);
+        }
+
+        private static void AddFiles(List<Dictionary<string, object>> items, string dir, string source, bool otpJsonOnly)
         {
             if (!Directory.Exists(dir)) return;
             string[] files = Directory.GetFiles(dir);
@@ -2225,9 +2259,12 @@ namespace SoftXFido.WebHost
             {
                 string fn = Path.GetFileName(files[i]);
                 if (fn.StartsWith(".", StringComparison.Ordinal)) continue;
+                bool isJson = fn.EndsWith(".json", StringComparison.OrdinalIgnoreCase);
                 if (!fn.EndsWith(".elf", StringComparison.OrdinalIgnoreCase) &&
                     !fn.EndsWith(".uf2", StringComparison.OrdinalIgnoreCase) &&
-                    !fn.EndsWith(".json", StringComparison.OrdinalIgnoreCase)) continue;
+                    !isJson) continue;
+                if (otpJsonOnly && isJson && fn.IndexOf("otp", StringComparison.OrdinalIgnoreCase) < 0) continue;
+                if (source.StartsWith("keys/", StringComparison.Ordinal) && !isJson) continue;
                 var fi = new FileInfo(files[i]);
                 items.Add(new Dictionary<string, object>
                 {

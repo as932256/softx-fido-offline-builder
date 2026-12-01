@@ -711,10 +711,24 @@
       const otpSel = document.getElementById("otp-json-select");
 
       const fmt = f => `<option value="${esc(f.path)}">[${esc(f.source)}] ${esc(f.name)} (${Math.round(f.size/1024)} KB)</option>`;
+      const uf2Score = f => {
+        if (f.source.startsWith("output/") && !f.name.includes("wipe")) return 0;
+        if (f.source.startsWith("output/")) return 1;
+        if (f.source === "downloads") return 2;
+        return 3;
+      };
+      const uf2Sorted = uf2s.slice().sort((a, b) => uf2Score(a) - uf2Score(b));
+      const otpJsons = jsons
+        .filter(f => f.source.startsWith("keys/") || f.source.startsWith("output/") || f.name.toLowerCase().includes("otp"))
+        .sort((a, b) => {
+          const sa = a.source.startsWith("output/") ? 0 : (a.source.startsWith("keys/") ? 1 : 2);
+          const sb = b.source.startsWith("output/") ? 0 : (b.source.startsWith("keys/") ? 1 : 2);
+          return sa - sb;
+        });
       fwSel.innerHTML = elfs.length ? elfs.filter(f => !f.name.includes("wipe")).map(fmt).join("") : `<option value="">(未找到 .elf)</option>`;
       wipeSel.innerHTML = `<option value="">（不同步签名 wipe）</option>` + elfs.filter(f => f.name.includes("wipe")).map(fmt).join("");
-      flashSel.innerHTML = uf2s.length ? uf2s.map(fmt).join("") : `<option value="">(未找到 .uf2)</option>`;
-      otpSel.innerHTML = jsons.length ? jsons.map(fmt).join("") : `<option value="">(未找到 otp_secureboot.json)</option>`;
+      flashSel.innerHTML = uf2Sorted.length ? uf2Sorted.map(fmt).join("") : `<option value="">(未找到 .uf2)</option>`;
+      otpSel.innerHTML = otpJsons.length ? otpJsons.map(fmt).join("") : `<option value="">(未找到 otp_secureboot.json)</option>`;
     }
 
     async function runSign() {
