@@ -736,8 +736,6 @@
       <div class="toolbar">
         <span id="env-picotool" class="status-chip"><span class="dot"></span><span>picotool</span></span>
         <span id="env-crypto" class="status-chip"><span class="dot"></span><span>密钥引擎</span></span>
-        <span id="env-gh" class="status-chip"><span class="dot"></span><span>GitHub</span></span>
-        <button id="btn-install-picotool" class="primary sm" style="display:none" onclick="installPicotool()">下载 picotool</button>
         <button class="sm" onclick="refreshAll()">刷新</button>
         <button class="sm" id="btn-theme" onclick="toggleTheme()" title="切换浅色 / 深色模式">深色</button>
         <button class="sm" onclick="shutdownApp()" title="退出本地后台服务">退出</button>
@@ -953,31 +951,19 @@
 
           <div class="card">
             <div class="card-head">
-              <h2 class="card-title">获取固件：GitHub 拉取或本地上传</h2>
-              <button class="sm" onclick="openFolder('downloads')">打开下载目录</button>
-            </div>
-            <div class="row" style="margin-top:0">
-              <div class="grow">
-                <label class="field-label">仓库 (owner/repo)</label>
-                <input type="text" id="rel-repo" value="as932256/softx-fido-yubikey5" />
-              </div>
-              <div class="grow">
-                <label class="field-label">Tag（留空拉取 Latest）</label>
-                <input type="text" id="rel-tag" placeholder="留空表示最新 Release" />
+              <h2 class="card-title">本地固件与配置文件库</h2>
+              <div style="display:flex;gap:6px">
+                <button class="sm" onclick="openFolder('downloads')">打开导入目录</button>
+                <button class="sm" onclick="loadLocalFiles()">刷新列表</button>
               </div>
             </div>
-            <div class="row">
-              <button class="sm" onclick="setRepo('as932256/softx-fido-yubikey5')">私有版 (Yubikey5)</button>
-              <button class="sm" onclick="setRepo('as932256/softx-fido-offline-builder')">公开版 (RSKey)</button>
-              <button class="primary sm" onclick="fetchRelease()">获取 Release 资产</button>
-            </div>
-            <div id="rel-assets" style="margin-top:12px"></div>
-
+            <p class="card-sub">纯离线管理本地固件：支持直接拖拽或选择电脑里的 <code>.elf</code>、<code>.uf2</code> 或 <code>otp*.json</code> 文件导入；系统“下载”目录里的文件也会自动识别。</p>
             <div class="dropzone" id="local-dropzone" onclick="document.getElementById('local-file-input').click()">
               <input type="file" id="local-file-input" multiple accept=".elf,.uf2,.json" style="display:none" onchange="handleLocalFileUpload(this.files); this.value='';" />
-              <div class="dropzone-title">无 gh CLI 时可直接点击或拖拽本地文件导入（.elf / .uf2 / otp*.json）</div>
-              <div class="dropzone-sub">支持网页下载私有库固件后直接拖入，将自动存入 downloads/ 并选中</div>
+              <div class="dropzone-title">点击选择或拖拽本地文件导入（.elf / .uf2 / otp*.json）</div>
+              <div class="dropzone-sub">导入后会自动保存到本机 downloads/ 目录并在右侧表单中选中</div>
             </div>
+            <div id="local-files-list" style="margin-top:12px"></div>
           </div>
         </div>
 
@@ -1292,36 +1278,22 @@
     async function loadEnv() {
       try {
         const d = await api("GET", "/api/env");
-        const btn = document.getElementById("btn-install-picotool");
         if (d.picotool) {
           setChip("env-picotool", "ok", "picotool 就绪");
-          btn.style.display = "none";
         } else {
           setChip("env-picotool", "warn", "缺少 picotool");
-          btn.style.display = "inline-flex";
         }
         if (d.openssl || d.node) {
           setChip("env-crypto", "ok", d.openssl ? "OpenSSL" : "Node Crypto");
         } else {
           setChip("env-crypto", "warn", "缺少密钥引擎");
         }
-        setChip("env-gh", d.gh ? "ok" : "warn", d.gh ? "gh CLI 就绪" : "仅公开仓库");
         if (d.hostRoot) {
           document.getElementById("workspace-path").textContent = "工作数据目录: " + d.hostRoot + (d.embeddedPicotool ? " (单文件内置组件)" : "");
         }
       } catch (e) {
         setChip("env-picotool", "bad", "服务离线");
       }
-    }
-
-    async function installPicotool() {
-      try {
-        showToast("正在下载 ECDSA + 分区修复版 picotool.exe...", "warn");
-        const repo = document.getElementById("rel-repo").value.trim() || "as932256/softx-fido-yubikey5";
-        const r = await api("POST", "/api/tools/install-picotool", { repo: repo });
-        showToast("picotool.exe 已就位: " + r.path, "ok");
-        await loadEnv();
-      } catch (e) { showToast("下载 picotool 失败: " + e.message, "danger"); }
     }
 
     function updatePostureTile(tile, tone, text) {
@@ -1522,58 +1494,6 @@
       } catch (e) { showToast(e.message, "danger"); }
     }
 
-    function setRepo(repo) {
-      document.getElementById("rel-repo").value = repo;
-      fetchRelease();
-    }
-
-    async function fetchRelease() {
-      const box = document.getElementById("rel-assets");
-      try {
-        box.innerHTML = `<p class="card-sub">正在查询 GitHub Release...</p>`;
-        const repo = document.getElementById("rel-repo").value.trim();
-        const tag = document.getElementById("rel-tag").value.trim();
-        const d = await api("GET", `/api/releases?repo=${encodeURIComponent(repo)}&tag=${encodeURIComponent(tag)}`);
-        const rel = d.release || {};
-        const relTag = rel.tagName || rel.tag_name || "";
-        const assets = rel.assets || [];
-        window._relAssets = assets.map(a => ({
-          repo: repo,
-          tag: relTag,
-          name: a.name || "",
-          url: a.url || a.browser_download_url || ""
-        }));
-        box.innerHTML = `<div style="font-size:12.5px;color:var(--text-2);margin-bottom:6px">Release Tag: <b>${esc(relTag)}</b></div><div class="inset-list">` +
-          assets.map((a, idx) => {
-            const n = a.name || "";
-            let badge = "";
-            if (n.endsWith(".elf") && n.includes("wipe")) badge = `<span class="tag warn">擦除 ELF</span>`;
-            else if (n.endsWith(".elf")) badge = `<span class="tag blue">待签名 ELF</span>`;
-            else if (n.endsWith(".uf2")) badge = `<span class="tag">UF2</span>`;
-            return `<div class="inset-row">
-              <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap"><span style="font-family:var(--mono);font-size:12px">${esc(n)}</span>${badge}</div>
-              <div style="display:flex;align-items:center;gap:10px;flex-shrink:0">
-                <span style="color:var(--text-3);font-size:12px">${Math.round((a.size||0)/1024)} KB</span>
-                <button class="sm" onclick="downloadAssetIdx(${idx})">下载</button>
-              </div>
-            </div>`;
-          }).join("") + `</div>`;
-      } catch (e) {
-        box.innerHTML = `<div class="callout danger">${esc(e.message)}</div>`;
-      }
-    }
-
-    async function downloadAssetIdx(idx) {
-      const item = (window._relAssets || [])[idx];
-      if (!item) return;
-      try {
-        showToast("正在下载 " + item.name + "...", "warn");
-        const r = await api("POST", "/api/releases/download", item);
-        showToast("已下载: " + r.name, "ok");
-        await loadLocalFiles();
-      } catch (e) { showToast("下载失败: " + e.message, "danger"); }
-    }
-
     async function handleLocalFileUpload(fileList) {
       if (!fileList || !fileList.length) return;
       const uploaded = [];
@@ -1648,10 +1568,38 @@
           return sa - sb;
         });
 
-      fwSel.innerHTML = elfs.length ? elfs.filter(f => !f.name.includes("wipe")).map(fmt).join("") : `<option value="">(未找到 .elf，请先拉取下载)</option>`;
+      fwSel.innerHTML = elfs.length ? elfs.filter(f => !f.name.includes("wipe")).map(fmt).join("") : `<option value="">(未找到 .elf，请先导入本地文件)</option>`;
       wipeSel.innerHTML = `<option value="">（不同步签名 wipe）</option>` + elfs.filter(f => f.name.includes("wipe")).map(fmt).join("");
       flashSel.innerHTML = uf2Sorted.length ? uf2Sorted.map(fmt).join("") : `<option value="">(未找到 .uf2)</option>`;
       otpSel.innerHTML = otpJsons.length ? otpJsons.map(fmt).join("") : `<option value="">(未找到 otp_secureboot.json)</option>`;
+
+      const listEl = document.getElementById("local-files-list");
+      if (listEl) {
+        const shown = files.filter(f => {
+          const n = f.name.toLowerCase();
+          return n.endsWith(".elf") || n.endsWith(".uf2") || f.source.startsWith("keys/") || f.source.startsWith("output/") || f.source === "downloads" || n.includes("otp");
+        }).slice(0, 12);
+        if (!shown.length) {
+          listEl.innerHTML = `<div class="callout" style="margin:0">当前暂未检测到本地 .elf / .uf2 文件，请从上方导入。</div>`;
+        } else {
+          listEl.innerHTML = `<div class="inset-list">` + shown.map(f => {
+            const n = f.name.toLowerCase();
+            let badge = `<span class="tag">文件</span>`;
+            if (n.endsWith(".elf") && n.includes("wipe")) badge = `<span class="tag warn">擦除 ELF</span>`;
+            else if (n.endsWith(".elf")) badge = `<span class="tag blue">固件 ELF</span>`;
+            else if (n.endsWith(".uf2")) badge = `<span class="tag ok">UF2</span>`;
+            else if (n.endsWith(".json")) badge = `<span class="tag">OTP JSON</span>`;
+            return `<div class="inset-row">
+              <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
+                ${badge}
+                <span style="font-family:var(--mono);font-size:12px">${esc(f.name)}</span>
+                <span style="font-size:11.5px;color:var(--text-3)">[${esc(f.source)}]</span>
+              </div>
+              <span style="font-size:12px;color:var(--text-2);flex-shrink:0">${Math.round((f.size||0)/1024)} KB</span>
+            </div>`;
+          }).join("") + `</div>`;
+        }
+      }
     }
 
     async function runSign() {

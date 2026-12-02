@@ -47,7 +47,6 @@ namespace SoftXFido.WebHost
         [STAThread]
         private static int Main(string[] args)
         {
-            ServicePointManager.SecurityProtocol = (SecurityProtocolType)3072 | (SecurityProtocolType)768 | SecurityProtocolType.Tls;
             try { SetProcessDPIAware(); } catch { }
 
             bool openBrowser = true;
@@ -459,7 +458,7 @@ namespace SoftXFido.WebHost
 
                 if (req.HttpMethod == "POST" && path == "/api/files/upload")
                 {
-                    object upRes = ReleaseClient.UploadLocalFile(req);
+                    object upRes = LocalFiles.UploadLocalFile(req);
                     WriteJson(res, 200, upRes);
                     return;
                 }
@@ -668,16 +667,6 @@ namespace SoftXFido.WebHost
             string p = FindOnPath("node.exe");
             if (!string.IsNullOrEmpty(p)) return p;
             string prog = @"C:\Program Files\nodejs\node.exe";
-            return File.Exists(prog) ? prog : null;
-        }
-
-        public static string FindGh()
-        {
-            string p = FindOnPath("gh.exe");
-            if (!string.IsNullOrEmpty(p)) return p;
-            string local = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), @"Programs\gh\bin\gh.exe");
-            if (File.Exists(local)) return local;
-            string prog = @"C:\Program Files\GitHub CLI\gh.exe";
             return File.Exists(prog) ? prog : null;
         }
 
@@ -1836,7 +1825,7 @@ namespace SoftXFido.WebHost
         {
             string exe = ToolLocator.FindPicotool();
             if (string.IsNullOrEmpty(exe))
-                throw new UserErrorException(404, "未找到 picotool.exe。请从 GitHub Release (win-tools-latest) 下载 picotool-ecdsa-win64.exe 并放入 web-host/bin/picotool.exe");
+                throw new UserErrorException(404, "未找到 picotool.exe，请将其放入 web-host/bin/picotool.exe 或使用内嵌 picotool 的 SoftX-FIDO-Studio.exe。");
             return exe;
         }
 
@@ -2547,11 +2536,8 @@ namespace SoftXFido.WebHost
         }
     }
 
-    internal static class ReleaseClient
+    internal static class LocalFiles
     {
-        private static readonly Regex SafeRepo = new Regex(@"^[a-zA-Z0-9._-]+/[a-zA-Z0-9._-]+$");
-        private static readonly Regex SafeFile = new Regex(@"^[a-zA-Z0-9._-]+$");
-
         public static Dictionary<string, object> ListFiles()
         {
             var items = new List<Dictionary<string, object>>();
@@ -2606,91 +2592,6 @@ namespace SoftXFido.WebHost
                     { "modified", fi.LastWriteTime.ToString("yyyy-MM-dd HH:mm:ss") }
                 });
             }
-        }
-
-        public static Dictionary<string, object> FetchRelease(string repo, string tag)
-        {
-            if (string.IsNullOrWhiteSpace(repo) || !SafeRepo.IsMatch(repo.Trim()))
-                throw new UserErrorException(400, "仓库格式必须为 owner/repo");
-            repo = repo.Trim();
-
-            string jsonText = null;
-            string gh = ToolLocator.FindGh();
-            if (!string.IsNullOrEmpty(gh))
-            {
-                int ec;
-                string cmd = string.IsNullOrWhiteSpace(tag)
-                    ? string.Format("release view --repo {0} --json tagName,name,publishedAt,assets", repo)
-                    : string.Format("release view {0} --repo {1} --json tagName,name,publishedAt,assets", ToolLocator.QuoteArg(tag.Trim()), repo);
-                string res = ToolLocator.RunProcess(gh, cmd, Program.HostRoot, null, null, out ec);
-                if (ec == 0 && res.TrimStart().StartsWith("{"))
-                    jsonText = res;
-            }
-
-            if (jsonText == null)
-            {
-                string api = string.IsNullOrWhiteSpace(tag)
-                    ? string.Format("https://api.github.com/repos/{0}/releases/latest", repo)
-                    : string.Format("https://api.github.com/repos/{0}/releases/tags/{1}", repo, Uri.EscapeDataString(tag.Trim()));
-                try
-                {
-                    jsonText = HttpGetString(api);
-                }
-                catch (WebException wex)
-                {
-                    var resp = wex.Response as HttpWebResponse;
-                    if (resp != null && resp.StatusCode == HttpStatusCode.NotFound && string.IsNullOrEmpty(gh))
-                        throw new UserErrorException(404, "未找到 Release (404)：如仓库 " + repo + " 为私有仓库，请先安装并登录 gh CLI (`gh auth login`)");
-                    throw;
-                }
-            }
-
-            var ser = new JavaScriptSerializer();
-            var parsed = ser.Deserialize<Dictionary<string, object>>(jsonText);
-            return new Dictionary<string, object> { { "ok", true }, { "repo", repo }, { "release", parsed } };
-        }
-
-        public static Dictionary<string, object> DownloadAsset(Dictionary<string, object> body)
-        {
-            string repo = JsonHelp.Str(body, "repo", "as932256/softx-fido-yubikey5").Trim();
-            string tag = JsonHelp.Str(body, "tag", "").Trim();
-            string fileName = JsonHelp.Str(body, "name", "").Trim();
-            string url = JsonHelp.Str(body, "url", "").Trim();
-
-            if (!SafeRepo.IsMatch(repo)) throw new UserErrorException(400, "仓库格式非法");
-            if (!SafeFile.IsMatch(fileName)) throw new UserErrorException(400, "文件名非法");
-
-            string dest = Path.Combine(Program.DownloadsDir, fileName);
-            string gh = ToolLocator.FindGh();
-            bool downloaded = false;
-
-            if (!string.IsNullOrEmpty(gh) && !string.IsNullOrEmpty(tag))
-            {
-                int ec;
-                ToolLocator.RunProcess(gh,
-                    string.Format("release download {0} --repo {1} --pattern {2} --dir {3} --clobber",
-                        ToolLocator.QuoteArg(tag), repo, ToolLocator.QuoteArg(fileName), ToolLocator.QuoteArg(Program.DownloadsDir)),
-                    Program.HostRoot, null, null, out ec);
-                if (ec == 0 && File.Exists(dest)) downloaded = true;
-            }
-
-            if (!downloaded)
-            {
-                if (!url.StartsWith("https://github.com/", StringComparison.OrdinalIgnoreCase) &&
-                    !url.StartsWith("https://objects.githubusercontent.com/", StringComparison.OrdinalIgnoreCase))
-                {
-                    throw new UserErrorException(400, "缺少 gh CLI 或有效 GitHub 下载 URL");
-                }
-                HttpDownloadFile(url, dest);
-            }
-
-            return new Dictionary<string, object>
-            {
-                { "ok", true },
-                { "path", dest },
-                { "name", fileName },
-                { "size", new FileInfo(dest).Length }
-            };
         }
 
         public static Dictionary<string, object> UploadLocalFile(HttpListenerRequest req)
@@ -2749,61 +2650,6 @@ namespace SoftXFido.WebHost
                 { "size", total }
             };
         }
-
-        public static Dictionary<string, object> InstallPicotoolFromRelease(string repo)
-        {
-            if (string.IsNullOrWhiteSpace(repo) || !SafeRepo.IsMatch(repo.Trim()))
-                repo = "as932256/softx-fido-yubikey5";
-
-            string dest = Path.Combine(Program.BinDir, "picotool.exe");
-            string gh = ToolLocator.FindGh();
-            if (!string.IsNullOrEmpty(gh))
-            {
-                int ec;
-                ToolLocator.RunProcess(gh,
-                    string.Format("release download win-tools-latest --repo {0} --pattern picotool-ecdsa-win64.exe --dir {1} --clobber",
-                        repo, ToolLocator.QuoteArg(Program.BinDir)),
-                    Program.HostRoot, null, null, out ec);
-                string dl = Path.Combine(Program.BinDir, "picotool-ecdsa-win64.exe");
-                if (ec == 0 && File.Exists(dl))
-                {
-                    if (File.Exists(dest)) File.Delete(dest);
-                    File.Move(dl, dest);
-                    return new Dictionary<string, object> { { "ok", true }, { "path", dest } };
-                }
-            }
-
-            string directUrl = string.Format("https://github.com/{0}/releases/download/win-tools-latest/picotool-ecdsa-win64.exe", repo);
-            HttpDownloadFile(directUrl, dest);
-            return new Dictionary<string, object> { { "ok", true }, { "path", dest } };
-        }
-
-        private static string HttpGetString(string url)
-        {
-            var req = (HttpWebRequest)WebRequest.Create(url);
-            req.UserAgent = "SoftX-FIDO-WebHost/1.0";
-            req.Accept = "application/vnd.github+json";
-            req.Timeout = 15000;
-            using (var resp = (HttpWebResponse)req.GetResponse())
-            using (var sr = new StreamReader(resp.GetResponseStream(), Encoding.UTF8))
-                return sr.ReadToEnd();
-        }
-
-        private static void HttpDownloadFile(string url, string dest)
-        {
-            var req = (HttpWebRequest)WebRequest.Create(url);
-            req.UserAgent = "SoftX-FIDO-WebHost/1.0";
-            req.Timeout = 60000;
-            string tmp = dest + ".part";
-            using (var resp = (HttpWebResponse)req.GetResponse())
-            using (var s = resp.GetResponseStream())
-            using (var fs = new FileStream(tmp, FileMode.Create, FileAccess.Write))
-            {
-                s.CopyTo(fs);
-            }
-            if (File.Exists(dest)) File.Delete(dest);
-            File.Move(tmp, dest);
-        }
     }
 
     internal static class ApiRouter
@@ -2815,7 +2661,6 @@ namespace SoftXFido.WebHost
                 string pico = ToolLocator.FindPicotool();
                 string ossl = ToolLocator.FindOpenSsl();
                 string node = ToolLocator.FindNode();
-                string gh = ToolLocator.FindGh();
                 string picoVer = "";
                 if (!string.IsNullOrEmpty(pico))
                 {
@@ -2829,7 +2674,6 @@ namespace SoftXFido.WebHost
                     { "picotoolVersion", picoVer },
                     { "openssl", ossl ?? "" },
                     { "node", node ?? "" },
-                    { "gh", gh ?? "" },
                     { "hostRoot", Program.HostRoot },
                     { "embeddedPicotool", Program.HasEmbeddedPicotool }
                 };
@@ -2881,16 +2725,7 @@ namespace SoftXFido.WebHost
                 return KeyManager.ImportKey(JsonHelp.Str(body, "name", ""), JsonHelp.Str(body, "pem", ""), JsonHelp.Str(body, "passphrase", ""), JsonHelp.Bool(body, "overwrite", false));
 
             if (method == "GET" && path == "/api/files")
-                return ReleaseClient.ListFiles();
-
-            if (method == "GET" && path == "/api/releases")
-                return ReleaseClient.FetchRelease(query["repo"] ?? "as932256/softx-fido-yubikey5", query["tag"] ?? "");
-
-            if (method == "POST" && path == "/api/releases/download")
-                return ReleaseClient.DownloadAsset(body);
-
-            if (method == "POST" && path == "/api/tools/install-picotool")
-                return ReleaseClient.InstallPicotoolFromRelease(JsonHelp.Str(body, "repo", "as932256/softx-fido-yubikey5"));
+                return LocalFiles.ListFiles();
 
             if (method == "POST" && path == "/api/sign")
                 return PicotoolSvc.SignArtifacts(body);
