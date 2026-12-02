@@ -457,6 +457,13 @@ namespace SoftXFido.WebHost
                     }
                 }
 
+                if (req.HttpMethod == "POST" && path == "/api/files/upload")
+                {
+                    object upRes = ReleaseClient.UploadLocalFile(req);
+                    WriteJson(res, 200, upRes);
+                    return;
+                }
+
                 Dictionary<string, object> body = req.HttpMethod == "POST" ? ReadJsonBody(req) : new Dictionary<string, object>();
                 object result = ApiRouter.Dispatch(req.HttpMethod, path, req.QueryString, body);
                 WriteJson(res, 200, result);
@@ -2683,6 +2690,63 @@ namespace SoftXFido.WebHost
                 { "path", dest },
                 { "name", fileName },
                 { "size", new FileInfo(dest).Length }
+            };
+        }
+
+        public static Dictionary<string, object> UploadLocalFile(HttpListenerRequest req)
+        {
+            string rawName = req.QueryString["name"] ?? req.Headers["X-File-Name"] ?? "";
+            rawName = Path.GetFileName(rawName.Trim());
+            if (string.IsNullOrWhiteSpace(rawName))
+                throw new UserErrorException(400, "缺少文件名");
+
+            string safeName = Regex.Replace(rawName, @"[^a-zA-Z0-9._-]+", "_").Trim('_');
+            if (string.IsNullOrEmpty(safeName) || safeName.StartsWith(".", StringComparison.Ordinal))
+                throw new UserErrorException(400, "文件名非法");
+
+            string lower = safeName.ToLowerInvariant();
+            if (!lower.EndsWith(".elf") && !lower.EndsWith(".uf2") && !lower.EndsWith(".json"))
+                throw new UserErrorException(400, "仅支持上传 .elf、.uf2 或 .json 文件");
+
+            const long MaxBytes = 64L * 1024 * 1024;
+            if (req.ContentLength64 > MaxBytes)
+                throw new UserErrorException(413, "文件过大（最大限制 64 MB）");
+
+            Directory.CreateDirectory(Program.DownloadsDir);
+            string dest = Path.Combine(Program.DownloadsDir, safeName);
+            string tmp = dest + ".part." + Guid.NewGuid().ToString("N").Substring(0, 6);
+            long total = 0;
+            byte[] buf = new byte[65536];
+            try
+            {
+                using (var fs = new FileStream(tmp, FileMode.Create, FileAccess.Write))
+                {
+                    int read;
+                    while ((read = req.InputStream.Read(buf, 0, buf.Length)) > 0)
+                    {
+                        total += read;
+                        if (total > MaxBytes)
+                            throw new UserErrorException(413, "文件超过 64 MB 限制");
+                        fs.Write(buf, 0, read);
+                    }
+                }
+                if (total <= 0)
+                    throw new UserErrorException(400, "上传文件内容为空");
+                if (File.Exists(dest)) File.Delete(dest);
+                File.Move(tmp, dest);
+            }
+            catch
+            {
+                try { if (File.Exists(tmp)) File.Delete(tmp); } catch { }
+                throw;
+            }
+
+            return new Dictionary<string, object>
+            {
+                { "ok", true },
+                { "name", safeName },
+                { "path", dest },
+                { "size", total }
             };
         }
 

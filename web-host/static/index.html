@@ -598,6 +598,41 @@
       font-size: 13px;
       font-weight: 650;
     }
+    .confirm-hint {
+      font-size: 12px;
+      color: var(--text-2);
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      flex-wrap: wrap;
+    }
+    .confirm-code {
+      font-family: var(--mono);
+      font-size: 11.5px;
+      font-weight: 650;
+      padding: 2px 8px;
+      border-radius: 7px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      color: var(--text);
+      user-select: all;
+    }
+    .dropzone {
+      border: 1.5px dashed var(--border-strong);
+      border-radius: 13px;
+      padding: 14px 16px;
+      background: var(--surface);
+      text-align: center;
+      cursor: pointer;
+      transition: all 0.16s ease;
+      margin-top: 10px;
+    }
+    .dropzone:hover, .dropzone.dragover {
+      border-color: var(--blue);
+      background: var(--blue-soft);
+    }
+    .dropzone-title { font-size: 13px; font-weight: 600; color: var(--text); }
+    .dropzone-sub { font-size: 12px; color: var(--text-2); margin-top: 3px; }
     .step-num {
       width: 22px;
       height: 22px;
@@ -918,7 +953,8 @@
 
           <div class="card">
             <div class="card-head">
-              <h2 class="card-title">从 GitHub Releases 拉取未签名固件</h2>
+              <h2 class="card-title">获取固件：GitHub 拉取或本地上传</h2>
+              <button class="sm" onclick="openFolder('downloads')">打开下载目录</button>
             </div>
             <div class="row" style="margin-top:0">
               <div class="grow">
@@ -936,6 +972,12 @@
               <button class="primary sm" onclick="fetchRelease()">获取 Release 资产</button>
             </div>
             <div id="rel-assets" style="margin-top:12px"></div>
+
+            <div class="dropzone" id="local-dropzone" onclick="document.getElementById('local-file-input').click()">
+              <input type="file" id="local-file-input" multiple accept=".elf,.uf2,.json" style="display:none" onchange="handleLocalFileUpload(this.files); this.value='';" />
+              <div class="dropzone-title">无 gh CLI 时可直接点击或拖拽本地文件导入（.elf / .uf2 / otp*.json）</div>
+              <div class="dropzone-sub">支持网页下载私有库固件后直接拖入，将自动存入 downloads/ 并选中</div>
+            </div>
           </div>
         </div>
 
@@ -1004,8 +1046,12 @@
           <div class="card">
             <div class="card-head">
               <h2 class="card-title">BOOTSEL 检测与一键刷入 .uf2</h2>
-              <button class="sm" onclick="loadBootsel()">刷新 BOOTSEL</button>
+              <div style="display:flex;gap:6px">
+                <button class="sm" onclick="document.getElementById('bootsel-file-input').click()">导入本地 .uf2</button>
+                <button class="sm" onclick="loadBootsel()">刷新 BOOTSEL</button>
+              </div>
             </div>
+            <input type="file" id="bootsel-file-input" multiple accept=".uf2,.json" style="display:none" onchange="handleLocalFileUpload(this.files); this.value='';" />
             <div id="bootsel-info" class="inset-list">
               <div class="inset-row"><span class="inset-k">状态</span><span class="inset-v">未检测</span></div>
             </div>
@@ -1041,40 +1087,52 @@
             </div>
 
             <div class="step-block">
-              <div class="step-head"><span class="step-badge"><span class="step-num">A</span> 写入公钥指纹与 Slot 选择</span></div>
+              <div class="step-head">
+                <span class="step-badge"><span class="step-num">A</span> 写入公钥指纹与 Slot 选择</span>
+                <span class="confirm-hint">需输入 <code class="confirm-code">LOAD-BOOTKEY</code></span>
+              </div>
               <div class="row" style="margin-top:6px">
                 <select id="otp-json-select" class="grow"></select>
                 <input type="number" id="otp-slot" value="0" min="0" max="3" style="width:82px" title="Slot 0..3" />
               </div>
               <div class="row">
-                <input type="text" id="confirm-stage-a" class="grow" placeholder="确认词: LOAD-BOOTKEY" />
+                <input type="text" id="confirm-stage-a" class="grow" placeholder="请输入上方确认词: LOAD-BOOTKEY" />
                 <button class="sm" onclick="runStageA(true)">预检</button>
                 <button class="warn sm" onclick="runStageA(false)">Stage A 写指纹</button>
               </div>
             </div>
 
             <div class="step-block">
-              <div class="step-head"><span class="step-badge"><span class="step-num">B</span> 禁用 SWD 与开启 Glitch 防护</span></div>
+              <div class="step-head">
+                <span class="step-badge"><span class="step-num">B</span> 禁用 SWD 与开启 Glitch 防护</span>
+                <span class="confirm-hint">需输入 <code class="confirm-code">HARDEN-SECURE-BOOT</code></span>
+              </div>
               <div class="row" style="margin-top:6px">
-                <input type="text" id="confirm-stage-b" class="grow" placeholder="确认词: HARDEN-SECURE-BOOT" />
+                <input type="text" id="confirm-stage-b" class="grow" placeholder="请输入上方确认词: HARDEN-SECURE-BOOT" />
                 <button class="sm" onclick="runStageB(true)">预检</button>
                 <button class="warn sm" onclick="runStageB(false)">Stage B 加固</button>
               </div>
             </div>
 
             <div class="step-block">
-              <div class="step-head"><span class="step-badge"><span class="step-num">C</span> 开启不可逆强制签名校验</span></div>
+              <div class="step-head">
+                <span class="step-badge"><span class="step-num">C</span> 开启不可逆强制签名校验</span>
+                <span class="confirm-hint">需输入 <code class="confirm-code">ENABLE-SECURE-BOOT</code></span>
+              </div>
               <div class="row" style="margin-top:6px">
-                <input type="text" id="confirm-stage-c" class="grow" placeholder="确认词: ENABLE-SECURE-BOOT" />
+                <input type="text" id="confirm-stage-c" class="grow" placeholder="请输入上方确认词: ENABLE-SECURE-BOOT" />
                 <button class="sm" onclick="runStageC(true)">预检</button>
                 <button class="danger sm" onclick="runStageC(false)">Stage C 强制验签</button>
               </div>
             </div>
 
             <div class="step-block">
-              <div class="step-head"><span class="step-badge"><span class="step-num">D</span> 锁死其余槽位与 Page 1/2（可选，跳过可保留换钥能力）</span></div>
+              <div class="step-head">
+                <span class="step-badge"><span class="step-num">D</span> 锁死其余槽位与 Page 1/2（可选）</span>
+                <span class="confirm-hint">需输入 <code class="confirm-code">LOCK-SECURE-BOOT</code></span>
+              </div>
               <div class="row" style="margin-top:6px">
-                <input type="text" id="confirm-stage-d" class="grow" placeholder="确认词: LOCK-SECURE-BOOT" />
+                <input type="text" id="confirm-stage-d" class="grow" placeholder="请输入上方确认词: LOCK-SECURE-BOOT" />
                 <button class="sm" onclick="runStageD(true)">预检</button>
                 <button class="danger sm" onclick="runStageD(false)">Stage D 锁死</button>
               </div>
@@ -1088,29 +1146,38 @@
               <h2 class="card-title">阶段二：Page 58 硬件主密钥 & 防回滚</h2>
             </div>
             <div class="step-block">
-              <div class="step-head"><span class="step-badge"><span class="step-num">1</span> 在 BOOTSEL 下烧录 DEVK + MKEK + Chaff</span></div>
+              <div class="step-head">
+                <span class="step-badge"><span class="step-num">1</span> 在 BOOTSEL 下烧录 DEVK + MKEK + Chaff</span>
+                <span class="confirm-hint">需输入 <code class="confirm-code">BURN-OTP-PAGE58</code></span>
+              </div>
               <p class="card-sub" style="margin:4px 0 8px">先点 66 行空白预检；烧录完成重启迁移期间 5 到 10 秒切勿断电。</p>
               <div class="row" style="margin-top:6px">
-                <input type="text" id="confirm-stage-2" class="grow" placeholder="确认词: BURN-OTP-PAGE58" />
+                <input type="text" id="confirm-stage-2" class="grow" placeholder="请输入上方确认词: BURN-OTP-PAGE58" />
                 <button class="sm" onclick="runBurnPage58(true)">66 行空白预检</button>
                 <button class="danger sm" onclick="runBurnPage58(false)">烧录 Page 58 主密钥</button>
               </div>
             </div>
 
             <div class="step-block">
-              <div class="step-head"><span class="step-badge"><span class="step-num">2</span> 运行态 CCID 封闭 Page 58 访问锁（需按 SW1）</span></div>
+              <div class="step-head">
+                <span class="step-badge"><span class="step-num">2</span> 运行态 CCID 封闭 Page 58 访问锁（需按 SW1）</span>
+                <span class="confirm-hint">需输入 <code class="confirm-code">LOCK-PAGE58</code></span>
+              </div>
               <p class="card-sub" style="margin:4px 0 8px">v0.4.x 固件须在此手动封闭；若烧前设过 FIDO PIN 请先验证一次再拔插。</p>
               <div class="row" style="margin-top:6px">
-                <input type="text" id="confirm-lock58" class="grow" placeholder="确认词: LOCK-PAGE58" />
+                <input type="text" id="confirm-lock58" class="grow" placeholder="请输入上方确认词: LOCK-PAGE58" />
                 <button class="sm" onclick="runLock58(true)">预检</button>
                 <button class="warn sm" onclick="runLock58(false)">封闭 Page 58</button>
               </div>
             </div>
 
             <div class="step-block">
-              <div class="step-head"><span class="step-badge"><span class="step-num">3</span> 启用强制防回滚策略（需按 SW1）</span></div>
+              <div class="step-head">
+                <span class="step-badge"><span class="step-num">3</span> 启用强制防回滚策略（需按 SW1）</span>
+                <span class="confirm-hint">需输入 <code class="confirm-code">ROLLBACK-REQUIRED</code></span>
+              </div>
               <div class="row" style="margin-top:6px">
-                <input type="text" id="confirm-rollback" class="grow" placeholder="确认词: ROLLBACK-REQUIRED" />
+                <input type="text" id="confirm-rollback" class="grow" placeholder="请输入上方确认词: ROLLBACK-REQUIRED" />
                 <button class="sm" onclick="runRollbackRequire(true)">预检</button>
                 <button class="danger sm" onclick="runRollbackRequire(false)">锁定 ROLLBACK_REQUIRED</button>
               </div>
@@ -1507,6 +1574,52 @@
       } catch (e) { showToast("下载失败: " + e.message, "danger"); }
     }
 
+    async function handleLocalFileUpload(fileList) {
+      if (!fileList || !fileList.length) return;
+      const uploaded = [];
+      try {
+        for (const f of fileList) {
+          showToast("正在导入本地文件 " + f.name + "...", "warn");
+          const res = await fetch("/api/files/upload?name=" + encodeURIComponent(f.name), {
+            method: "POST",
+            headers: { "X-RSK-Token": SESSION_TOKEN, "Content-Type": "application/octet-stream" },
+            body: f
+          });
+          const data = await res.json();
+          if (!res.ok || data.ok === false) throw new Error(data.error || ("HTTP " + res.status));
+          uploaded.push(data);
+        }
+        await loadLocalFiles();
+        for (const item of uploaded) {
+          const p = item.path || "";
+          const n = (item.name || "").toLowerCase();
+          if (n.endsWith(".elf") && n.includes("wipe")) document.getElementById("sign-wipe-elf").value = p;
+          else if (n.endsWith(".elf")) document.getElementById("sign-fw-elf").value = p;
+          else if (n.endsWith(".uf2")) document.getElementById("flash-uf2-path").value = p;
+          else if (n.endsWith(".json")) document.getElementById("otp-json-select").value = p;
+        }
+        showToast("已导入 " + uploaded.length + " 个文件并自动选中", "ok");
+      } catch (e) {
+        showToast("导入失败: " + e.message, "danger");
+      }
+    }
+
+    (function initDropzone() {
+      const dz = document.getElementById("local-dropzone");
+      if (!dz) return;
+      ["dragenter", "dragover"].forEach(ev => dz.addEventListener(ev, e => {
+        e.preventDefault(); e.stopPropagation(); dz.classList.add("dragover");
+      }));
+      ["dragleave", "drop"].forEach(ev => dz.addEventListener(ev, e => {
+        e.preventDefault(); e.stopPropagation(); dz.classList.remove("dragover");
+      }));
+      dz.addEventListener("drop", e => {
+        if (e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files.length) {
+          handleLocalFileUpload(e.dataTransfer.files);
+        }
+      });
+    })();
+
     async function loadLocalFiles() {
       const d = await api("GET", "/api/files");
       const files = d.files || [];
@@ -1528,7 +1641,7 @@
       };
       const uf2Sorted = uf2s.slice().sort((a, b) => uf2Score(a) - uf2Score(b));
       const otpJsons = jsons
-        .filter(f => f.source.startsWith("keys/") || f.source.startsWith("output/") || f.name.toLowerCase().includes("otp"))
+        .filter(f => f.source.startsWith("keys/") || f.source.startsWith("output/") || f.source === "downloads" || f.name.toLowerCase().includes("otp"))
         .sort((a, b) => {
           const sa = a.source.startsWith("output/") ? 0 : (a.source.startsWith("keys/") ? 1 : 2);
           const sb = b.source.startsWith("output/") ? 0 : (b.source.startsWith("keys/") ? 1 : 2);
