@@ -48,11 +48,11 @@
 
 ## 用法三：Windows 轻量网页上位机（[`web-host/`](web-host/start-web-host.ps1)，免 Docker / 免 WSL）
 
-如果不想拉取 2 GiB 以上的离线 Docker 镜像或配置 WSL2，可直接使用 [`web-host/`](web-host/start-web-host.bat)：
+如果不想拉取 2 GiB 以上的离线 Docker 镜像或配置 WSL2，可直接使用 [`web-host/`](web-host/start-web-host.ps1)：
 
-1. 双击 [`web-host/start-web-host.bat`](web-host/start-web-host.bat)（或运行 [`web-host/start-web-host.ps1`](web-host/start-web-host.ps1)），脚本会使用 Windows 自带 .NET Framework 4.x 秒级编译并启动本地网页控制台 `http://127.0.0.1:8765`。
+1. 运行 [`web-host/build-exe.ps1`](web-host/build-exe.ps1) 生成无控制台黑框的单文件桌面上位机 `SoftX-FIDO-Studio.exe`（或双击 [`web-host/start-web-host.bat`](web-host/start-web-host.bat) 秒级编译启动 `http://127.0.0.1:8765`）。
 2. 支持 **WinSCard (CCID) 免驱设备管理**（查看状态、开关 USB 协议能力、修改 LED/USB 身份、热重启/进 BOOTSEL），以及**拉取云端 `.elf`、本地 `secp256k1` 私钥离线签名、BOOTSEL 刷机与分阶段 Secure Boot / Page 58 OTP 烧录**。
-3. 离线签名与 OTP 烧录需配合 ECDSA 补丁版 `picotool.exe`：由 [`.github/workflows/build-win-tools.yml`](.github/workflows/build-win-tools.yml) 自动编译发布到 `win-tools-latest` Release，在网页右上角点击下载或手动将 `picotool.exe` 放入 `web-host/bin/` 即可使用。
+3. Windows 单文件上位机与 ECDSA + 2 MiB 分区修复版 `picotool.exe` 的云端打包与 `win-tools-latest` Release 已迁移至私有构建仓库发布。
 
 ---
 

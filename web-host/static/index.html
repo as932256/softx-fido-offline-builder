@@ -1,459 +1,1175 @@
 <!DOCTYPE html>
-<html lang="zh-CN">
+<html lang="zh-CN" data-theme="light">
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>SoftX-FIDO / RS-Key 轻量网页上位机</title>
+  <title>SoftX-FIDO Studio</title>
   <style>
     :root {
-      --bg: #0f172a;
-      --panel: #1e293b;
-      --panel2: #162032;
-      --border: #334155;
-      --text: #e2e8f0;
-      --muted: #94a3b8;
-      --accent: #38bdf8;
-      --ok: #22c55e;
-      --warn: #f59e0b;
-      --danger: #ef4444;
-      --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      --bg: #f5f5f7;
+      --bg-elevated: rgba(255, 255, 255, 0.78);
+      --card: #ffffff;
+      --surface: #f2f2f7;
+      --surface-2: #e9e9ef;
+      --border: rgba(60, 60, 67, 0.12);
+      --border-strong: rgba(60, 60, 67, 0.22);
+      --text: #1d1d1f;
+      --text-2: #6e6e73;
+      --text-3: #8e8e93;
+      --blue: #0071e3;
+      --blue-hover: #0077ed;
+      --blue-soft: rgba(0, 113, 227, 0.1);
+      --green: #1f9d3a;
+      --green-soft: rgba(52, 199, 89, 0.14);
+      --amber: #b25a00;
+      --amber-soft: rgba(255, 159, 10, 0.16);
+      --red: #d70015;
+      --red-soft: rgba(255, 59, 48, 0.12);
+      --shadow-card: 0 1px 2px rgba(0, 0, 0, 0.04), 0 8px 24px rgba(0, 0, 0, 0.035);
+      --shadow-pill: 0 1px 3px rgba(0, 0, 0, 0.1);
+      --shadow-toast: 0 12px 32px rgba(0, 0, 0, 0.14);
+      --mono: "SF Mono", ui-monospace, Menlo, Consolas, monospace;
+      --sans: -apple-system, BlinkMacSystemFont, "SF Pro Display", "SF Pro Text", "PingFang SC", "Microsoft YaHei UI", sans-serif;
     }
+
+    html[data-theme="dark"] {
+      --bg: #0b0b0d;
+      --bg-elevated: rgba(28, 28, 30, 0.78);
+      --card: #1c1c1e;
+      --surface: #2c2c2e;
+      --surface-2: #3a3a3c;
+      --border: rgba(255, 255, 255, 0.11);
+      --border-strong: rgba(255, 255, 255, 0.2);
+      --text: #f5f5f7;
+      --text-2: #a1a1a6;
+      --text-3: #8e8e93;
+      --blue: #0a84ff;
+      --blue-hover: #2492ff;
+      --blue-soft: rgba(10, 132, 255, 0.16);
+      --green: #30d158;
+      --green-soft: rgba(48, 209, 88, 0.16);
+      --amber: #ffd60a;
+      --amber-soft: rgba(255, 214, 10, 0.15);
+      --red: #ff453a;
+      --red-soft: rgba(255, 69, 58, 0.16);
+      --shadow-card: 0 1px 2px rgba(0, 0, 0, 0.24), 0 12px 28px rgba(0, 0, 0, 0.25);
+      --shadow-pill: 0 1px 4px rgba(0, 0, 0, 0.35);
+      --shadow-toast: 0 14px 36px rgba(0, 0, 0, 0.45);
+    }
+
     * { box-sizing: border-box; }
+    html, body { margin: 0; padding: 0; }
     body {
-      margin: 0;
-      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Microsoft YaHei", sans-serif;
+      font-family: var(--sans);
       background: var(--bg);
       color: var(--text);
       line-height: 1.5;
+      -webkit-font-smoothing: antialiased;
+      transition: background 0.2s ease, color 0.2s ease;
     }
-    header {
-      background: var(--panel2);
+
+    /* Sticky Apple Frosted Glass Navbar */
+    .topbar {
+      position: sticky;
+      top: 0;
+      z-index: 50;
+      background: var(--bg-elevated);
+      backdrop-filter: saturate(180%) blur(20px);
+      -webkit-backdrop-filter: saturate(180%) blur(20px);
       border-bottom: 1px solid var(--border);
-      padding: 14px 20px;
+    }
+    .topbar-inner {
+      max-width: 1220px;
+      margin: 0 auto;
+      padding: 12px 24px;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 14px;
+    }
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      min-width: 210px;
+    }
+    .brand-icon {
+      width: 36px;
+      height: 36px;
+      border-radius: 10px;
+      background: linear-gradient(145deg, #0a84ff, #0051b3);
+      display: grid;
+      place-items: center;
+      color: #fff;
+      box-shadow: 0 4px 12px rgba(0, 113, 227, 0.28);
+      flex-shrink: 0;
+    }
+    .brand h1 {
+      margin: 0;
+      font-size: 16px;
+      font-weight: 650;
+      letter-spacing: -0.02em;
+    }
+    .brand p {
+      margin: 1px 0 0;
+      font-size: 11.5px;
+      color: var(--text-2);
+    }
+
+    /* Apple Segmented Control */
+    .segmented {
+      display: inline-flex;
+      background: var(--surface);
+      padding: 3px;
+      border-radius: 11px;
+      border: 1px solid var(--border);
+      gap: 2px;
+    }
+    .seg-btn {
+      border: none;
+      background: transparent;
+      color: var(--text-2);
+      padding: 7px 14px;
+      font-size: 13px;
+      font-weight: 500;
+      border-radius: 8px;
+      cursor: pointer;
+      transition: all 0.18s ease;
+      white-space: nowrap;
+    }
+    .seg-btn:hover { color: var(--text); }
+    .seg-btn.active {
+      background: var(--card);
+      color: var(--text);
+      font-weight: 600;
+      box-shadow: var(--shadow-pill);
+    }
+
+    .toolbar {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 8px;
+    }
+    .status-chip {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 5px 10px;
+      border-radius: 999px;
+      font-size: 12px;
+      font-weight: 500;
+      background: var(--surface);
+      color: var(--text-2);
+      border: 1px solid var(--border);
+    }
+    .status-chip .dot {
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      background: var(--text-3);
+    }
+    .status-chip.ok { background: var(--green-soft); color: var(--green); border-color: transparent; }
+    .status-chip.ok .dot { background: var(--green); }
+    .status-chip.warn { background: var(--amber-soft); color: var(--amber); border-color: transparent; }
+    .status-chip.warn .dot { background: var(--amber); }
+    .status-chip.bad { background: var(--red-soft); color: var(--red); border-color: transparent; }
+    .status-chip.bad .dot { background: var(--red); }
+
+    /* Container & Layout */
+    main {
+      max-width: 1220px;
+      margin: 0 auto;
+      padding: 24px 24px 48px;
+    }
+    .tab-pane { display: none; animation: fadeIn 0.18s ease; }
+    .tab-pane.active { display: block; }
+    @keyframes fadeIn {
+      from { opacity: 0; transform: translateY(4px); }
+      to { opacity: 1; transform: translateY(0); }
+    }
+
+    .grid-2 {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(380px, 1fr));
+      gap: 20px;
+    }
+    .stack { display: flex; flex-direction: column; gap: 20px; }
+
+    /* Apple Elevated Card */
+    .card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 18px;
+      padding: 22px 24px;
+      box-shadow: var(--shadow-card);
+    }
+    .card-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      margin-bottom: 14px;
+    }
+    .card-title {
+      margin: 0;
+      font-size: 16px;
+      font-weight: 650;
+      letter-spacing: -0.015em;
+    }
+    .card-sub {
+      margin: 0 0 14px;
+      font-size: 13px;
+      color: var(--text-2);
+    }
+
+    /* Hardware Hero Banner */
+    .hero {
+      display: grid;
+      grid-template-columns: auto 1fr;
+      gap: 22px;
+      align-items: center;
+      margin-bottom: 20px;
+      background: linear-gradient(135deg, var(--card) 0%, var(--surface) 140%);
+    }
+    .hero-visual {
+      width: 108px;
+      height: 108px;
+      border-radius: 24px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      display: grid;
+      place-items: center;
+      position: relative;
+      flex-shrink: 0;
+    }
+    .hero-led {
+      position: absolute;
+      top: 12px;
+      right: 12px;
+      width: 10px;
+      height: 10px;
+      border-radius: 50%;
+      background: var(--text-3);
+      box-shadow: 0 0 0 3px var(--card);
+    }
+    .hero-led.online { background: #30d158; box-shadow: 0 0 10px rgba(48, 209, 88, 0.75), 0 0 0 3px var(--card); }
+    .hero-led.bootsel { background: #ff9f0a; box-shadow: 0 0 10px rgba(255, 159, 10, 0.75), 0 0 0 3px var(--card); }
+    .hero-top {
       display: flex;
       flex-wrap: wrap;
       align-items: center;
       justify-content: space-between;
       gap: 12px;
     }
-    .brand h1 { margin: 0; font-size: 18px; font-weight: 600; }
-    .brand p { margin: 2px 0 0; font-size: 12px; color: var(--muted); }
-    .env-bar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
-    .pill {
-      font-size: 12px;
-      padding: 4px 10px;
-      border-radius: 999px;
-      background: var(--panel);
-      border: 1px solid var(--border);
+    .hero-name {
+      margin: 0;
+      font-size: 22px;
+      font-weight: 700;
+      letter-spacing: -0.025em;
     }
-    .pill.ok { border-color: rgba(34,197,94,0.5); color: #86efac; }
-    .pill.warn { border-color: rgba(245,158,11,0.5); color: #fcd34d; }
-    .pill.bad { border-color: rgba(239,68,68,0.5); color: #fca5a5; }
-    .tabs {
+    .hero-meta {
+      margin: 4px 0 0;
+      font-size: 13px;
+      color: var(--text-2);
+      font-variant-numeric: tabular-nums;
       display: flex;
-      gap: 6px;
-      padding: 12px 20px 0;
-      border-bottom: 1px solid var(--border);
-      background: var(--panel2);
+      flex-wrap: wrap;
+      gap: 12px;
     }
-    .tab-btn {
-      background: transparent;
-      color: var(--muted);
-      border: 1px solid transparent;
-      border-bottom: none;
-      padding: 10px 16px;
-      cursor: pointer;
-      font-size: 14px;
-      border-radius: 8px 8px 0 0;
+    .hero-actions {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
     }
-    .tab-btn.active {
-      background: var(--bg);
-      color: var(--text);
-      border-color: var(--border);
-      font-weight: 600;
+    .posture-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(175px, 1fr));
+      gap: 10px;
+      margin-top: 16px;
     }
-    main { max-width: 1180px; margin: 0 auto; padding: 20px; }
-    .tab-pane { display: none; }
-    .tab-pane.active { display: block; }
-    .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(340px, 1fr)); gap: 16px; }
-    .card {
-      background: var(--panel);
+    .posture-tile {
+      background: var(--surface);
       border: 1px solid var(--border);
-      border-radius: 10px;
-      padding: 16px;
+      border-radius: 13px;
+      padding: 11px 13px;
     }
-    .card h2 {
-      margin: 0 0 12px;
-      font-size: 15px;
+    .posture-label {
+      font-size: 11.5px;
+      color: var(--text-2);
+      margin-bottom: 4px;
+    }
+    .posture-val {
+      font-size: 13.5px;
+      font-weight: 600;
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      font-variant-numeric: tabular-nums;
+    }
+    .badge-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--text-3); flex-shrink: 0; }
+    .posture-tile.ok .badge-dot { background: var(--green); }
+    .posture-tile.warn .badge-dot { background: var(--amber); }
+    .posture-tile.bad .badge-dot { background: var(--red); }
+
+    /* KV Progress Bar */
+    .kv-meter { margin-top: 14px; }
+    .kv-meter-head {
       display: flex;
       justify-content: space-between;
+      font-size: 12px;
+      color: var(--text-2);
+      margin-bottom: 6px;
+      font-variant-numeric: tabular-nums;
+    }
+    .meter-track {
+      height: 7px;
+      background: var(--surface-2);
+      border-radius: 999px;
+      overflow: hidden;
+    }
+    .meter-fill {
+      height: 100%;
+      border-radius: 999px;
+      background: linear-gradient(90deg, var(--blue), #5ac8fa);
+      width: 0%;
+      transition: width 0.35s ease;
+    }
+
+    /* Grouped Inset Settings List */
+    .inset-list {
+      border: 1px solid var(--border);
+      border-radius: 13px;
+      background: var(--surface);
+      overflow: hidden;
+    }
+    .inset-row {
+      display: flex;
       align-items: center;
-      border-bottom: 1px solid var(--border);
-      padding-bottom: 8px;
-    }
-    .kv { display: grid; grid-template-columns: 140px 1fr; gap: 6px 10px; font-size: 13px; }
-    .kv .k { color: var(--muted); }
-    .kv .v { font-family: var(--mono); word-break: break-all; }
-    label { display: block; font-size: 12px; color: var(--muted); margin: 10px 0 4px; }
-    input[type=text], input[type=password], input[type=number], select, textarea {
-      width: 100%;
-      padding: 8px 10px;
-      border-radius: 6px;
-      border: 1px solid var(--border);
-      background: var(--bg);
-      color: var(--text);
+      justify-content: space-between;
+      gap: 14px;
+      padding: 10px 14px;
       font-size: 13px;
+      border-bottom: 1px solid var(--border);
     }
-    textarea { font-family: var(--mono); min-height: 90px; }
-    .row { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin-top: 12px; }
-    .row > .grow { flex: 1; min-width: 140px; }
-    button {
-      padding: 8px 14px;
-      border-radius: 6px;
+    .inset-row:last-child { border-bottom: none; }
+    .inset-k { color: var(--text-2); flex-shrink: 0; }
+    .inset-v {
+      font-family: var(--mono);
+      font-size: 12.5px;
+      text-align: right;
+      word-break: break-all;
+      font-variant-numeric: tabular-nums;
+    }
+    .copy-chip {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      cursor: pointer;
+      padding: 2px 8px;
+      border-radius: 7px;
+      background: var(--card);
       border: 1px solid var(--border);
-      background: #273549;
+      font-family: var(--mono);
+      font-size: 12px;
       color: var(--text);
+    }
+    .copy-chip:hover { border-color: var(--blue); color: var(--blue); }
+
+    /* Form Controls */
+    label.field-label {
+      display: block;
+      font-size: 12px;
+      font-weight: 500;
+      color: var(--text-2);
+      margin: 12px 0 5px;
+    }
+    input[type="text"], input[type="password"], input[type="number"], select, textarea {
+      width: 100%;
+      padding: 9px 12px;
+      border-radius: 10px;
+      border: 1px solid var(--border);
+      background: var(--surface);
+      color: var(--text);
+      font-family: var(--sans);
+      font-size: 13.5px;
+      outline: none;
+      transition: border-color 0.15s ease, box-shadow 0.15s ease, background 0.15s ease;
+    }
+    input:focus, select:focus, textarea:focus {
+      background: var(--card);
+      border-color: var(--blue);
+      box-shadow: 0 0 0 3px var(--blue-soft);
+    }
+    textarea { font-family: var(--mono); font-size: 12px; min-height: 92px; resize: vertical; }
+
+    /* Apple Toggle Switch for Capabilities */
+    .switch-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+      gap: 10px;
+    }
+    .switch-item {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 10px 13px;
+      border-radius: 12px;
+      background: var(--surface);
+      border: 1px solid var(--border);
       cursor: pointer;
       font-size: 13px;
       font-weight: 500;
+      user-select: none;
     }
-    button:hover { background: #334155; }
-    button.primary { background: #0284c7; border-color: #0369a1; color: #fff; }
-    button.primary:hover { background: #0369a1; }
-    button.warn { background: #b45309; border-color: #92400e; color: #fff; }
-    button.warn:hover { background: #92400e; }
-    button.danger { background: #b91c1c; border-color: #991b1b; color: #fff; }
-    button.danger:hover { background: #991b1b; }
-    button:disabled { opacity: 0.5; cursor: not-allowed; }
-    .checks { display: flex; flex-wrap: wrap; gap: 10px 16px; margin-top: 8px; }
-    .checks label { display: flex; align-items: center; gap: 6px; margin: 0; color: var(--text); font-size: 13px; cursor: pointer; }
-    .alert {
-      padding: 10px 12px;
-      border-radius: 8px;
+    .switch-item small { display: block; font-size: 11px; color: var(--text-3); font-family: var(--mono); font-weight: 400; }
+    .ios-switch {
+      position: relative;
+      width: 42px;
+      height: 25px;
+      flex-shrink: 0;
+    }
+    .ios-switch input { opacity: 0; width: 0; height: 0; position: absolute; }
+    .ios-slider {
+      position: absolute;
+      inset: 0;
+      border-radius: 999px;
+      background: var(--surface-2);
+      border: 1px solid var(--border);
+      transition: 0.2s ease;
+    }
+    .ios-slider::before {
+      content: "";
+      position: absolute;
+      width: 19px;
+      height: 19px;
+      left: 2px;
+      top: 2px;
+      border-radius: 50%;
+      background: #fff;
+      box-shadow: 0 1px 3px rgba(0, 0, 0, 0.25);
+      transition: 0.2s cubic-bezier(0.32, 0.72, 0, 1);
+    }
+    .ios-switch input:checked + .ios-slider {
+      background: #34c759;
+      border-color: transparent;
+    }
+    .ios-switch input:checked + .ios-slider::before {
+      transform: translateX(17px);
+    }
+
+    /* Buttons */
+    .row { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin-top: 14px; }
+    .row > .grow { flex: 1; min-width: 150px; }
+    button {
+      font-family: var(--sans);
+      padding: 8px 15px;
+      border-radius: 999px;
+      border: 1px solid var(--border);
+      background: var(--surface);
+      color: var(--text);
       font-size: 13px;
-      margin-bottom: 14px;
-      border: 1px solid var(--border);
-      background: var(--panel2);
+      font-weight: 550;
+      cursor: pointer;
+      transition: all 0.15s ease;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      white-space: nowrap;
     }
-    .alert.warn { border-color: rgba(245,158,11,0.5); background: rgba(245,158,11,0.1); color: #fde68a; }
-    .alert.danger { border-color: rgba(239,68,68,0.5); background: rgba(239,68,68,0.1); color: #fecaca; }
-    .alert.ok { border-color: rgba(34,197,94,0.5); background: rgba(34,197,94,0.1); color: #bbf7d0; }
-    pre {
-      background: #0b1220;
+    button:hover { background: var(--surface-2); }
+    button:active { transform: scale(0.98); }
+    button.primary {
+      background: var(--blue);
+      border-color: transparent;
+      color: #fff;
+    }
+    button.primary:hover { background: var(--blue-hover); }
+    button.warn {
+      background: var(--amber-soft);
+      border-color: rgba(255, 159, 10, 0.35);
+      color: var(--amber);
+    }
+    button.warn:hover { background: rgba(255, 159, 10, 0.24); }
+    button.danger {
+      background: var(--red);
+      border-color: transparent;
+      color: #fff;
+    }
+    button.danger:hover { filter: brightness(0.92); }
+    button.ghost {
+      background: transparent;
+      border-color: transparent;
+      color: var(--blue);
+      padding: 6px 10px;
+    }
+    button.ghost:hover { background: var(--blue-soft); }
+    button.sm { padding: 5px 11px; font-size: 12px; }
+    button:disabled { opacity: 0.45; cursor: not-allowed; }
+
+    /* Callouts & Terminal Logs */
+    .callout {
+      padding: 13px 16px;
+      border-radius: 14px;
+      font-size: 13px;
       border: 1px solid var(--border);
-      border-radius: 6px;
-      padding: 10px;
+      background: var(--surface);
+      margin-bottom: 18px;
+      display: flex;
+      gap: 10px;
+      align-items: flex-start;
+    }
+    .callout.warn { background: var(--amber-soft); border-color: rgba(255, 159, 10, 0.3); color: var(--amber); }
+    .callout.danger { background: var(--red-soft); border-color: rgba(255, 59, 48, 0.28); color: var(--red); }
+    .callout.ok { background: var(--green-soft); border-color: rgba(52, 199, 89, 0.3); color: var(--green); }
+
+    pre.console {
+      background: #111215;
+      color: #e5e5ea;
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 12px 14px;
       font-family: var(--mono);
       font-size: 12px;
+      line-height: 1.5;
       overflow: auto;
-      max-height: 280px;
+      max-height: 290px;
       white-space: pre-wrap;
-      margin: 10px 0 0;
+      margin: 12px 0 0;
     }
-    .slot-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 10px; margin-top: 10px; }
-    .slot-box { background: var(--bg); border: 1px solid var(--border); border-radius: 8px; padding: 10px; font-size: 12px; }
-    .muted { color: var(--muted); font-size: 12px; }
-    table { width: 100%; border-collapse: collapse; font-size: 12px; margin-top: 8px; }
-    th, td { text-align: left; padding: 6px 8px; border-bottom: 1px solid var(--border); }
-    th { color: var(--muted); font-weight: 500; }
+
+    /* Keychain & Slots */
+    .keychain-list { display: flex; flex-direction: column; gap: 10px; margin-top: 14px; }
+    .key-item {
+      padding: 12px 14px;
+      border-radius: 13px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+    }
+    .key-title { font-weight: 600; font-size: 13.5px; display: flex; align-items: center; gap: 8px; }
+    .tag {
+      font-size: 11px;
+      padding: 2px 8px;
+      border-radius: 999px;
+      font-weight: 600;
+      background: var(--surface-2);
+      color: var(--text-2);
+    }
+    .tag.ok { background: var(--green-soft); color: var(--green); }
+    .tag.warn { background: var(--amber-soft); color: var(--amber); }
+    .tag.blue { background: var(--blue-soft); color: var(--blue); }
+
+    .slot-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 10px; margin-top: 12px; }
+    .slot-box {
+      border-radius: 13px;
+      padding: 12px;
+      border: 1px solid var(--border);
+      background: var(--surface);
+      font-size: 12.5px;
+    }
+    .slot-box.valid { background: var(--green-soft); border-color: rgba(52, 199, 89, 0.3); }
+    .slot-box.revoked { background: var(--red-soft); border-color: rgba(255, 59, 48, 0.3); }
+
+    /* Stepper Blocks */
+    .step-block {
+      padding: 14px 0;
+      border-bottom: 1px solid var(--border);
+    }
+    .step-block:first-of-type { padding-top: 2px; }
+    .step-block:last-of-type { border-bottom: none; padding-bottom: 2px; }
+    .step-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      margin-bottom: 6px;
+    }
+    .step-badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      font-size: 13px;
+      font-weight: 650;
+    }
+    .step-num {
+      width: 22px;
+      height: 22px;
+      border-radius: 50%;
+      background: var(--blue-soft);
+      color: var(--blue);
+      display: grid;
+      place-items: center;
+      font-size: 11.5px;
+      font-weight: 700;
+    }
+
+    table { width: 100%; border-collapse: collapse; font-size: 12.5px; margin-top: 10px; }
+    th, td { text-align: left; padding: 9px 10px; border-bottom: 1px solid var(--border); }
+    th { color: var(--text-2); font-weight: 600; font-size: 12px; }
+    tr:last-child td { border-bottom: none; }
+
+    details summary {
+      cursor: pointer;
+      font-size: 13px;
+      font-weight: 550;
+      color: var(--blue);
+      user-select: none;
+      padding: 4px 0;
+    }
+
+    /* Floating Apple Toast */
+    #toast {
+      position: fixed;
+      top: 76px;
+      left: 50%;
+      transform: translateX(-50%) translateY(-10px);
+      z-index: 100;
+      min-width: 280px;
+      max-width: min(92vw, 680px);
+      padding: 11px 18px;
+      border-radius: 999px;
+      font-size: 13px;
+      font-weight: 550;
+      display: none;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      background: var(--card);
+      color: var(--text);
+      border: 1px solid var(--border);
+      box-shadow: var(--shadow-toast);
+      backdrop-filter: blur(18px);
+      animation: toastIn 0.2s ease forwards;
+    }
+    @keyframes toastIn {
+      to { transform: translateX(-50%) translateY(0); }
+    }
+    #toast.ok { border-color: rgba(52, 199, 89, 0.45); color: var(--green); }
+    #toast.warn { border-color: rgba(255, 159, 10, 0.45); color: var(--amber); }
+    #toast.danger { border-color: rgba(255, 59, 48, 0.45); color: var(--red); }
+
+    .workspace-foot {
+      margin-top: 26px;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      font-size: 12px;
+      color: var(--text-3);
+      padding: 0 4px;
+    }
+
+    @media (max-width: 720px) {
+      .hero { grid-template-columns: 1fr; }
+      .grid-2 { grid-template-columns: 1fr; }
+      .topbar-inner { padding: 12px 16px; }
+      main { padding: 16px 14px 36px; }
+    }
   </style>
 </head>
 <body>
-  <header>
-    <div class="brand">
-      <h1>SoftX-FIDO / RS-Key 轻量网页上位机</h1>
-      <p>免 Docker / 免 Nix / 免 Python，本地 WinSCard CCID 直连 + ECDSA 补丁签名 + BOOTSEL OTP 熔丝向导</p>
-    </div>
-    <div class="env-bar">
-      <span id="env-picotool" class="pill">picotool 检测中</span>
-      <span id="env-crypto" class="pill">密钥引擎检测中</span>
-      <span id="env-gh" class="pill">gh 检测中</span>
-      <button id="btn-install-picotool" class="primary" style="display:none" onclick="installPicotool()">下载补丁版 picotool.exe</button>
-      <button onclick="refreshAll()">刷新状态</button>
+  <header class="topbar">
+    <div class="topbar-inner">
+      <div class="brand">
+        <div class="brand-icon" aria-hidden="true">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">
+            <rect x="6" y="3" width="12" height="18" rx="3.5" />
+            <circle cx="12" cy="10" r="2.2" />
+            <path d="M12 12.2v4.3" />
+          </svg>
+        </div>
+        <div>
+          <h1>SoftX-FIDO Studio</h1>
+          <p id="brand-sub">免容器轻量桌面控制台</p>
+        </div>
+      </div>
+
+      <nav class="segmented" role="tablist">
+        <button class="seg-btn active" onclick="switchTab('tab-device', this)">1. 设备总览与配置</button>
+        <button class="seg-btn" onclick="switchTab('tab-sign', this)">2. 密钥与固件签名</button>
+        <button class="seg-btn" onclick="switchTab('tab-otp', this)">3. 刷机与安全启动</button>
+      </nav>
+
+      <div class="toolbar">
+        <span id="env-picotool" class="status-chip"><span class="dot"></span><span>picotool</span></span>
+        <span id="env-crypto" class="status-chip"><span class="dot"></span><span>密钥引擎</span></span>
+        <span id="env-gh" class="status-chip"><span class="dot"></span><span>GitHub</span></span>
+        <button id="btn-install-picotool" class="primary sm" style="display:none" onclick="installPicotool()">下载 picotool</button>
+        <button class="sm" onclick="refreshAll()">刷新</button>
+        <button class="sm" id="btn-theme" onclick="toggleTheme()" title="切换浅色 / 深色模式">深色</button>
+        <button class="sm" onclick="shutdownApp()" title="退出本地后台服务">退出</button>
+      </div>
     </div>
   </header>
 
-  <nav class="tabs">
-    <button class="tab-btn active" onclick="switchTab('tab-device', this)">1. 设备状态与 CCID 配置</button>
-    <button class="tab-btn" onclick="switchTab('tab-sign', this)">2. 离线私钥与 ELF 签名</button>
-    <button class="tab-btn" onclick="switchTab('tab-otp', this)">3. BOOTSEL 刷机与 Secure Boot / OTP</button>
-  </nav>
+  <div id="toast" role="status">
+    <span id="toast-msg"></span>
+    <button class="ghost sm" style="padding:2px 8px" onclick="hideToast()">关闭</button>
+  </div>
 
   <main>
-    <div id="toast" class="alert" style="display:none"></div>
-
     <!-- TAB 1: DEVICE -->
     <section id="tab-device" class="tab-pane active">
-      <div class="grid">
-        <div class="card">
-          <h2><span>运行态设备总览（WinSCard / CCID）</span><button onclick="loadDeviceStatus()">读取</button></h2>
-          <div id="dev-summary" class="kv"><div class="k">状态</div><div class="v">加载中...</div></div>
-          <div class="row">
-            <button onclick="rebootDevice(false)">热重启设备</button>
-            <button class="warn" onclick="rebootDevice(true)">重启进 BOOTSEL（需按 SW1）</button>
+      <div class="card hero">
+        <div class="hero-visual">
+          <span id="hero-led" class="hero-led"></span>
+          <svg width="56" height="56" viewBox="0 0 64 64" fill="none">
+            <rect x="17" y="14" width="30" height="40" rx="8" fill="var(--card)" stroke="var(--border-strong)" stroke-width="2" />
+            <rect x="23" y="4" width="18" height="11" rx="2.5" fill="var(--surface-2)" stroke="var(--border-strong)" stroke-width="1.6" />
+            <circle cx="32" cy="34" r="7.5" fill="var(--blue-soft)" stroke="var(--blue)" stroke-width="2" />
+            <circle cx="32" cy="34" r="2.6" fill="var(--blue)" />
+          </svg>
+        </div>
+        <div>
+          <div class="hero-top">
+            <div>
+              <h2 class="hero-name" id="hero-title">正在读取设备...</h2>
+              <div class="hero-meta" id="hero-meta">
+                <span>等待 WinSCard CCID 与 BOOTSEL 检测</span>
+              </div>
+            </div>
+            <div class="hero-actions">
+              <button class="sm" onclick="loadDeviceStatus()">重新读取</button>
+              <button class="sm" onclick="rebootDevice(false)">热重启</button>
+              <button class="sm warn" onclick="rebootDevice(true)">进 BOOTSEL (需按 SW1)</button>
+            </div>
+          </div>
+
+          <div class="posture-grid" id="hero-posture">
+            <div class="posture-tile">
+              <div class="posture-label">安全启动 (Secure Boot)</div>
+              <div class="posture-val"><span class="badge-dot"></span><span>等待检测</span></div>
+            </div>
+            <div class="posture-tile">
+              <div class="posture-label">防回滚 (Anti-Rollback)</div>
+              <div class="posture-val"><span class="badge-dot"></span><span>等待检测</span></div>
+            </div>
+            <div class="posture-tile">
+              <div class="posture-label">芯片级静态主密钥 (Page 58)</div>
+              <div class="posture-val"><span class="badge-dot"></span><span>等待检测</span></div>
+            </div>
+            <div class="posture-tile">
+              <div class="posture-label">管理配置锁 (Config Lock)</div>
+              <div class="posture-val"><span class="badge-dot"></span><span>等待检测</span></div>
+            </div>
+          </div>
+
+          <div class="kv-meter" id="kv-meter" style="display:none">
+            <div class="kv-meter-head">
+              <span>KV 安全存储空间</span>
+              <span id="kv-meter-text">0 KiB / 1024 KiB</span>
+            </div>
+            <div class="meter-track"><div class="meter-fill" id="kv-meter-fill"></div></div>
+          </div>
+        </div>
+      </div>
+
+      <div class="grid-2">
+        <div class="stack">
+          <div class="card">
+            <div class="card-head">
+              <h2 class="card-title">设备标识与硬件明细</h2>
+              <button class="ghost sm" onclick="loadDeviceStatus()">刷新</button>
+            </div>
+            <div id="dev-summary" class="inset-list">
+              <div class="inset-row"><span class="inset-k">状态</span><span class="inset-v">加载中...</span></div>
+            </div>
+            <div id="dev-seal-actions"></div>
+          </div>
+
+          <div class="card">
+            <div class="card-head">
+              <h2 class="card-title">内置子应用状态</h2>
+            </div>
+            <div id="dev-applets" class="inset-list">
+              <div class="inset-row"><span class="inset-k">状态</span><span class="inset-v">等待读取...</span></div>
+            </div>
           </div>
         </div>
 
-        <div class="card">
-          <h2><span>USB 协议能力开关（Management）</span></h2>
-          <p class="muted">关闭不需要的协议接口可缩小攻击面；修改后立即对后续指令生效。</p>
-          <div class="checks" id="cap-checks">
-            <label><input type="checkbox" value="1"> OTP (0x01)</label>
-            <label><input type="checkbox" value="2"> U2F (0x02)</label>
-            <label><input type="checkbox" value="8"> OpenPGP (0x08)</label>
-            <label><input type="checkbox" value="16"> PIV (0x10)</label>
-            <label><input type="checkbox" value="32"> OATH (0x20)</label>
-            <label><input type="checkbox" value="512"> FIDO2 (0x200)</label>
+        <div class="stack">
+          <div class="card">
+            <div class="card-head">
+              <h2 class="card-title">USB 协议能力开关（Management）</h2>
+            </div>
+            <p class="card-sub">按需保留启用的安全协议，关闭不用接口可缩小主机攻击面（即刻对后续指令生效）。</p>
+            <div class="switch-grid" id="cap-checks">
+              <label class="switch-item">
+                <span>FIDO2 <small>0x0200</small></span>
+                <span class="ios-switch"><input type="checkbox" value="512"><span class="ios-slider"></span></span>
+              </label>
+              <label class="switch-item">
+                <span>U2F <small>0x0002</small></span>
+                <span class="ios-switch"><input type="checkbox" value="2"><span class="ios-slider"></span></span>
+              </label>
+              <label class="switch-item">
+                <span>PIV <small>0x0010</small></span>
+                <span class="ios-switch"><input type="checkbox" value="16"><span class="ios-slider"></span></span>
+              </label>
+              <label class="switch-item">
+                <span>OpenPGP <small>0x0008</small></span>
+                <span class="ios-switch"><input type="checkbox" value="8"><span class="ios-slider"></span></span>
+              </label>
+              <label class="switch-item">
+                <span>OATH <small>0x0020</small></span>
+                <span class="ios-switch"><input type="checkbox" value="32"><span class="ios-slider"></span></span>
+              </label>
+              <label class="switch-item">
+                <span>OTP <small>0x0001</small></span>
+                <span class="ios-switch"><input type="checkbox" value="1"><span class="ios-slider"></span></span>
+              </label>
+            </div>
+            <label class="field-label">配置解锁码（仅配置已锁定时填写 32 位 Hex，否则留空）</label>
+            <input type="text" id="usb-unlock-hex" placeholder="留空或输入 32 位十六进制字符" />
+            <div class="row">
+              <button class="primary" onclick="saveUsbCaps()">写入 USB 能力配置</button>
+            </div>
           </div>
-          <label>配置解锁码（仅当配置已锁定时填写 32 位 Hex，否则留空）</label>
-          <input type="text" id="usb-unlock-hex" placeholder="留空或输入 32 位十六进制字符" />
-          <div class="row">
-            <button class="primary" onclick="saveUsbCaps()">写入 USB 能力配置</button>
-          </div>
-        </div>
 
-        <div class="card">
-          <h2><span>硬件与 USB 身份微调（EF_PHY）</span></h2>
-          <p class="muted">写入时板子会闪灯等待，请按一下板载 SW1 确认；将在下次重启后生效。</p>
-          <div class="row">
-            <div class="grow">
-              <label>LED GPIO 引脚 (0..29)</label>
-              <input type="number" id="phy-led-pin" min="0" max="29" placeholder="默认 25" />
+          <div class="card">
+            <div class="card-head">
+              <h2 class="card-title">硬件与 USB 身份微调（EF_PHY）</h2>
             </div>
-            <div class="grow">
-              <label>LED 驱动类型</label>
-              <select id="phy-led-driver">
-                <option value="">保持默认</option>
-                <option value="1">1 - gpio (单色)</option>
-                <option value="2">2 - pimoroni (RGB PWM)</option>
-                <option value="3">3 - ws2812</option>
-                <option value="4">4 - rgb_gpio</option>
-              </select>
+            <p class="card-sub">写入时板子会亮灯等待按一下板载 SW1 触摸确认，配置在下次重启后生效。</p>
+            <div class="row" style="margin-top:0">
+              <div class="grow">
+                <label class="field-label">LED GPIO 引脚 (0..29)</label>
+                <input type="number" id="phy-led-pin" min="0" max="29" placeholder="默认 25" />
+              </div>
+              <div class="grow">
+                <label class="field-label">LED 驱动类型</label>
+                <select id="phy-led-driver">
+                  <option value="">保持默认</option>
+                  <option value="1">1 - gpio (单色)</option>
+                  <option value="2">2 - pimoroni (RGB PWM)</option>
+                  <option value="3">3 - ws2812</option>
+                  <option value="4">4 - rgb_gpio</option>
+                </select>
+              </div>
+              <div class="grow">
+                <label class="field-label">触摸超时秒数 (10..255)</label>
+                <input type="number" id="phy-touch-timeout" min="10" max="255" placeholder="默认 30" />
+              </div>
             </div>
-            <div class="grow">
-              <label>触摸超时秒数 (10..255)</label>
-              <input type="number" id="phy-touch-timeout" min="10" max="255" placeholder="默认 30" />
+            <div class="row">
+              <div class="grow">
+                <label class="field-label">USB iManufacturer（留空不改）</label>
+                <input type="text" id="phy-mfr" maxlength="30" placeholder="例如 RS-Key" />
+              </div>
+              <div class="grow">
+                <label class="field-label">USB iProduct（留空不改）</label>
+                <input type="text" id="phy-prod" maxlength="30" placeholder="例如 RS-Key Security Key" />
+              </div>
+            </div>
+            <div class="row">
+              <button class="primary" onclick="savePhy()">写入 PHY 配置（需按 SW1）</button>
             </div>
           </div>
-          <div class="row">
-            <div class="grow">
-              <label>USB iManufacturer（留空不改）</label>
-              <input type="text" id="phy-mfr" maxlength="30" placeholder="例如 RS-Key" />
-            </div>
-            <div class="grow">
-              <label>USB iProduct（留空不改）</label>
-              <input type="text" id="phy-prod" maxlength="30" placeholder="例如 RS-Key Security Key" />
-            </div>
-          </div>
-          <div class="row">
-            <button class="primary" onclick="savePhy()">写入 PHY 配置（需按 SW1）</button>
-          </div>
-        </div>
-
-        <div class="card">
-          <h2><span>子应用与主密钥封闭详情</span></h2>
-          <div id="dev-applets" class="kv"><div class="k">状态</div><div class="v">等待读取...</div></div>
-          <div id="dev-seal-actions"></div>
         </div>
       </div>
     </section>
 
     <!-- TAB 2: SIGN -->
     <section id="tab-sign" class="tab-pane">
-      <div class="grid">
-        <div class="card">
-          <h2><span>本地 secp256k1 私钥管理</span><button onclick="loadKeys()">刷新</button></h2>
-          <p class="muted">私钥仅保存在本机 web-host/keys/ 目录，绝不上传网络。请务必离线多处备份！</p>
-          <div class="row">
-            <div class="grow">
-              <label>密钥名称</label>
-              <input type="text" id="key-new-name" value="softx-default" />
+      <div class="grid-2">
+        <div class="stack">
+          <div class="card">
+            <div class="card-head">
+              <h2 class="card-title">本地 secp256k1 钥匙串</h2>
+              <div style="display:flex;gap:6px">
+                <button class="sm" onclick="openFolder('keys')">打开密钥目录</button>
+                <button class="sm" onclick="loadKeys()">刷新</button>
+              </div>
             </div>
-            <div class="grow">
-              <label>保护口令（推荐填写，PKCS#8 AES-256）</label>
-              <input type="password" id="key-new-pass" placeholder="可选，留空则无口令" />
+            <p class="card-sub">私钥仅保存在本机工作目录 keys/ 下，绝不离开电脑。生成后请务必将原文与保护口令备份至 Bitwarden。</p>
+            <div class="row" style="margin-top:0">
+              <div class="grow">
+                <label class="field-label">密钥名称</label>
+                <input type="text" id="key-new-name" value="softx-default" />
+              </div>
+              <div class="grow">
+                <label class="field-label">保护口令（推荐，PKCS#8 AES-256）</label>
+                <input type="password" id="key-new-pass" placeholder="可选，留空则无口令" />
+              </div>
             </div>
+            <div class="row">
+              <button class="primary" onclick="generateKey()">生成新 secp256k1 私钥</button>
+            </div>
+            <details style="margin-top:14px">
+              <summary>从外部导入已有 secp256k1 PEM 私钥</summary>
+              <label class="field-label">密钥名称</label>
+              <input type="text" id="key-imp-name" placeholder="imported-key" />
+              <label class="field-label">PEM 私钥内容</label>
+              <textarea id="key-imp-pem" placeholder="-----BEGIN ... PRIVATE KEY-----"></textarea>
+              <label class="field-label">解密口令（加密私钥必填）</label>
+              <input type="password" id="key-imp-pass" />
+              <div class="row"><button onclick="importKey()">导入并校验曲线</button></div>
+            </details>
+            <div id="keys-list" class="keychain-list"></div>
           </div>
-          <div class="row">
-            <button class="primary" onclick="generateKey()">生成新 secp256k1 私钥</button>
+
+          <div class="card">
+            <div class="card-head">
+              <h2 class="card-title">从 GitHub Releases 拉取未签名固件</h2>
+            </div>
+            <div class="row" style="margin-top:0">
+              <div class="grow">
+                <label class="field-label">仓库 (owner/repo)</label>
+                <input type="text" id="rel-repo" value="as932256/softx-fido-yubikey5" />
+              </div>
+              <div class="grow">
+                <label class="field-label">Tag（留空拉取 Latest）</label>
+                <input type="text" id="rel-tag" placeholder="留空表示最新 Release" />
+              </div>
+            </div>
+            <div class="row">
+              <button class="sm" onclick="setRepo('as932256/softx-fido-yubikey5')">私有版 (Yubikey5)</button>
+              <button class="sm" onclick="setRepo('as932256/softx-fido-offline-builder')">公开版 (RSKey)</button>
+              <button class="primary sm" onclick="fetchRelease()">获取 Release 资产</button>
+            </div>
+            <div id="rel-assets" style="margin-top:12px"></div>
           </div>
-          <details style="margin-top:12px">
-            <summary style="cursor:pointer;font-size:13px;color:var(--accent)">或导入已有 secp256k1 PEM 私钥</summary>
-            <label>密钥名称</label>
-            <input type="text" id="key-imp-name" placeholder="imported-key" />
-            <label>PEM 私钥内容</label>
-            <textarea id="key-imp-pem" placeholder="-----BEGIN ... PRIVATE KEY-----"></textarea>
-            <label>解密口令（加密私钥必填）</label>
-            <input type="password" id="key-imp-pass" />
-            <div class="row"><button onclick="importKey()">导入并校验私钥</button></div>
-          </details>
-          <div id="keys-table" style="margin-top:12px"></div>
         </div>
 
-        <div class="card">
-          <h2><span>从 GitHub Releases 拉取未签名 .elf / .uf2</span></h2>
-          <div class="row">
-            <div class="grow">
-              <label>仓库 (owner/repo)</label>
-              <input type="text" id="rel-repo" value="as932256/softx-fido-offline-builder" />
+        <div class="stack">
+          <div class="card">
+            <div class="card-head">
+              <h2 class="card-title">离线 Secure Boot ELF 签名（picotool seal --sign）</h2>
+              <div style="display:flex;gap:6px">
+                <button class="sm" onclick="openFolder('output')">输出目录</button>
+                <button class="sm" onclick="loadLocalFiles()">扫描本地文件</button>
+              </div>
             </div>
-            <div class="grow">
-              <label>Tag（留空拉取 Latest）</label>
-              <input type="text" id="rel-tag" placeholder="留空表示最新 Release" />
+            <div class="callout warn" style="margin-bottom:12px">
+              <span>请务必选择未签名的 <code>.elf</code>（保留 TrustZone <code>NSBOOT(-)</code> 分区表），切勿对 <code>.uf2</code> 直接二次签名。每次签完会自动通过 <code>picotool info -a</code> 门禁检验。</span>
             </div>
-          </div>
-          <div class="row">
-            <button onclick="setRepo('as932256/softx-fido-offline-builder')">公开版 (RSKey)</button>
-            <button onclick="setRepo('as932256/softx-fido-yubikey5')">私有版 (Yubikey5)</button>
-            <button class="primary" onclick="fetchRelease()">获取 Release 资产</button>
-          </div>
-          <div id="rel-assets" style="margin-top:10px"></div>
-        </div>
 
-        <div class="card" style="grid-column: 1 / -1;">
-          <h2><span>执行离线 Secure Boot ELF 签名（picotool seal --sign）</span><button onclick="loadLocalFiles()">扫描本地文件</button></h2>
-          <div class="alert warn">必须选择未签名的 <code>.elf</code> 文件（含 TrustZone 分区表），不要对 <code>.uf2</code> 直接签名。签名后会自动执行 <code>picotool info -a</code> 验签门禁。</div>
-          <div class="row">
-            <div class="grow">
-              <label>输入固件 .elf（如 softx-fido-v0.4.11-default.elf）</label>
-              <select id="sign-fw-elf"></select>
+            <label class="field-label">输入固件 .elf（例如 default.elf）</label>
+            <select id="sign-fw-elf"></select>
+
+            <label class="field-label">配套 rsk-wipe .elf（同步签名留作安全擦除备份）</label>
+            <select id="sign-wipe-elf"><option value="">（不同步签名 wipe）</option></select>
+
+            <div class="row">
+              <div class="grow">
+                <label class="field-label">签名私钥</label>
+                <select id="sign-key-name"></select>
+              </div>
+              <div class="grow">
+                <label class="field-label">私钥口令（如已设置加密口令）</label>
+                <input type="password" id="sign-key-pass" />
+              </div>
             </div>
-            <div class="grow">
-              <label>配套 rsk-wipe .elf（强烈建议同步签名）</label>
-              <select id="sign-wipe-elf"><option value="">（不签名 wipe 工具）</option></select>
+
+            <div class="row">
+              <div style="width:100px">
+                <label class="field-label">Major</label>
+                <input type="number" id="sign-major" value="1" min="0" max="65535" />
+              </div>
+              <div style="width:100px">
+                <label class="field-label">Minor</label>
+                <input type="number" id="sign-minor" value="0" min="0" max="65535" />
+              </div>
+              <div class="grow">
+                <label class="field-label">Rollback (0..47，已开启防回滚则勿低于设备代次)</label>
+                <input type="number" id="sign-rollback" value="1" min="0" max="47" />
+              </div>
             </div>
+
+            <div class="row">
+              <button class="primary" onclick="runSign()">执行离线签名并生成 UF2</button>
+            </div>
+            <pre id="sign-output" class="console" style="display:none"></pre>
           </div>
-          <div class="row">
-            <div class="grow">
-              <label>签名私钥</label>
-              <select id="sign-key-name"></select>
-            </div>
-            <div class="grow">
-              <label>私钥口令（如已设置加密口令）</label>
-              <input type="password" id="sign-key-pass" />
-            </div>
-            <div style="width:90px">
-              <label>Major</label>
-              <input type="number" id="sign-major" value="1" min="0" max="65535" />
-            </div>
-            <div style="width:90px">
-              <label>Minor</label>
-              <input type="number" id="sign-minor" value="0" min="0" max="65535" />
-            </div>
-            <div style="width:110px">
-              <label>Rollback (0..47)</label>
-              <input type="number" id="sign-rollback" value="1" min="0" max="47" />
-            </div>
-          </div>
-          <div class="row">
-            <button class="primary" onclick="runSign()">执行离线签名并生成 UF2</button>
-          </div>
-          <pre id="sign-output" style="display:none"></pre>
         </div>
       </div>
     </section>
 
     <!-- TAB 3: BOOTSEL & OTP -->
     <section id="tab-otp" class="tab-pane">
-      <div class="alert danger">
-        <strong>不可逆硬件操作警告：</strong>SoftX-FIDO 原理图未引出 SWD 接口！烧写 Stage A~D 与 Page 58 前请务必先刷入 <code>firmware-signed.uf2</code> 测试通过，并离线备份好私钥与同私钥签名的 <code>rsk-wipe-signed.uf2</code>。每次仅连接 1 台处于 BOOTSEL 模式的设备。
+      <div class="callout danger">
+        <span><strong>不可逆硬件操作提醒：</strong>SoftX-FIDO 未引出 SWD 调试口！每次只连接 1 台处于 BOOTSEL 模式的设备；修改熔丝前务必先用 <code>firmware-signed.uf2</code> 试跑确认，并保管好私钥与 <code>rsk-wipe-signed.uf2</code>。</span>
       </div>
 
-      <div class="grid">
-        <div class="card">
-          <h2><span>BOOTSEL 检测与一键刷入 .uf2</span><button onclick="loadBootsel()">刷新 BOOTSEL</button></h2>
-          <div id="bootsel-info" class="kv"><div class="k">状态</div><div class="v">未检测</div></div>
-          <label>选择要刷入的 .uf2 文件</label>
-          <select id="flash-uf2-path"></select>
-          <div class="row">
-            <label style="display:flex;align-items:center;gap:6px;margin:0;color:var(--text)">
-              <input type="checkbox" id="flash-reboot" checked /> 刷入后自动重启
-            </label>
-            <button class="primary" onclick="flashUf2()">刷入 .uf2 到 RP2350</button>
+      <div class="grid-2">
+        <div class="stack">
+          <div class="card">
+            <div class="card-head">
+              <h2 class="card-title">BOOTSEL 检测与一键刷入 .uf2</h2>
+              <button class="sm" onclick="loadBootsel()">刷新 BOOTSEL</button>
+            </div>
+            <div id="bootsel-info" class="inset-list">
+              <div class="inset-row"><span class="inset-k">状态</span><span class="inset-v">未检测</span></div>
+            </div>
+            <pre id="bootsel-raw" class="console" style="display:none;max-height:170px"></pre>
+            <label class="field-label">选择要刷入的 .uf2 镜像</label>
+            <select id="flash-uf2-path"></select>
+            <div class="row">
+              <label class="switch-item" style="flex:1;min-width:190px;padding:7px 12px">
+                <span>刷入后自动重启运行</span>
+                <span class="ios-switch"><input type="checkbox" id="flash-reboot" checked /><span class="ios-slider"></span></span>
+              </label>
+              <button class="primary" onclick="flashUf2()">刷入 .uf2 到 RP2350</button>
+            </div>
+            <pre id="flash-output" class="console" style="display:none"></pre>
           </div>
-          <pre id="flash-output" style="display:none"></pre>
+
+          <div class="card">
+            <div class="card-head">
+              <h2 class="card-title">OTP Secure Boot 实时状态（BOOTSEL）</h2>
+              <button class="sm" onclick="loadSecureBootState()">读取 OTP</button>
+            </div>
+            <div id="sb-state-summary" class="inset-list">
+              <div class="inset-row"><span class="inset-k">状态</span><span class="inset-v">请在 BOOTSEL 模式下点击“读取 OTP”</span></div>
+            </div>
+            <div id="sb-slots" class="slot-grid"></div>
+          </div>
         </div>
 
-        <div class="card">
-          <h2><span>OTP Secure Boot 实时状态</span><button onclick="loadSecureBootState()">读取 OTP</button></h2>
-          <div id="sb-state-summary" class="kv"><div class="k">状态</div><div class="v">请在 BOOTSEL 模式下点击“读取 OTP”</div></div>
-          <div id="sb-slots" class="slot-grid"></div>
-        </div>
+        <div class="stack">
+          <div class="card">
+            <div class="card-head">
+              <h2 class="card-title">阶段一：Secure Boot 熔丝向导（BOOTSEL）</h2>
+            </div>
 
-        <div class="card">
-          <h2><span>阶段一：Secure Boot 熔丝向导（BOOTSEL 模式）</span></h2>
-          <label>Stage A — 选择 otp_secureboot.json</label>
-          <div class="row" style="margin-top:4px">
-            <select id="otp-json-select" class="grow"></select>
-            <input type="number" id="otp-slot" value="0" min="0" max="3" style="width:76px" title="Slot 0..3" />
-          </div>
-          <div class="row">
-            <input type="text" id="confirm-stage-a" class="grow" placeholder="确认烧写请输入: LOAD-BOOTKEY" />
-            <button onclick="runStageA(true)">预检</button>
-            <button class="warn" onclick="runStageA(false)">Stage A 写指纹</button>
-          </div>
+            <div class="step-block">
+              <div class="step-head"><span class="step-badge"><span class="step-num">A</span> 写入公钥指纹与 Slot 选择</span></div>
+              <div class="row" style="margin-top:6px">
+                <select id="otp-json-select" class="grow"></select>
+                <input type="number" id="otp-slot" value="0" min="0" max="3" style="width:82px" title="Slot 0..3" />
+              </div>
+              <div class="row">
+                <input type="text" id="confirm-stage-a" class="grow" placeholder="确认词: LOAD-BOOTKEY" />
+                <button class="sm" onclick="runStageA(true)">预检</button>
+                <button class="warn sm" onclick="runStageA(false)">Stage A 写指纹</button>
+              </div>
+            </div>
 
-          <hr style="border:none;border-top:1px solid var(--border);margin:14px 0" />
-          <label>Stage B — 禁用 SWD 调试 & 开启 Glitch 防护（先重插验证 Stage A）</label>
-          <div class="row">
-            <input type="text" id="confirm-stage-b" class="grow" placeholder="确认烧写请输入: HARDEN-SECURE-BOOT" />
-            <button onclick="runStageB(true)">预检</button>
-            <button class="warn" onclick="runStageB(false)">Stage B 加固</button>
-          </div>
+            <div class="step-block">
+              <div class="step-head"><span class="step-badge"><span class="step-num">B</span> 禁用 SWD 与开启 Glitch 防护</span></div>
+              <div class="row" style="margin-top:6px">
+                <input type="text" id="confirm-stage-b" class="grow" placeholder="确认词: HARDEN-SECURE-BOOT" />
+                <button class="sm" onclick="runStageB(true)">预检</button>
+                <button class="warn sm" onclick="runStageB(false)">Stage B 加固</button>
+              </div>
+            </div>
 
-          <hr style="border:none;border-top:1px solid var(--border);margin:14px 0" />
-          <label>Stage C — 开启不可逆强制签名校验（必须已刷入签名固件！）</label>
-          <div class="row">
-            <input type="text" id="confirm-stage-c" class="grow" placeholder="确认烧写请输入: ENABLE-SECURE-BOOT" />
-            <button onclick="runStageC(true)">预检</button>
-            <button class="danger" onclick="runStageC(false)">Stage C 强制验签</button>
-          </div>
+            <div class="step-block">
+              <div class="step-head"><span class="step-badge"><span class="step-num">C</span> 开启不可逆强制签名校验</span></div>
+              <div class="row" style="margin-top:6px">
+                <input type="text" id="confirm-stage-c" class="grow" placeholder="确认词: ENABLE-SECURE-BOOT" />
+                <button class="sm" onclick="runStageC(true)">预检</button>
+                <button class="danger sm" onclick="runStageC(false)">Stage C 强制验签</button>
+              </div>
+            </div>
 
-          <hr style="border:none;border-top:1px solid var(--border);margin:14px 0" />
-          <label>Stage D（可选）— 锁死其余槽位与 Page 1/2（跳过则保留私钥轮换能力）</label>
-          <div class="row">
-            <input type="text" id="confirm-stage-d" class="grow" placeholder="确认烧写请输入: LOCK-SECURE-BOOT" />
-            <button onclick="runStageD(true)">预检</button>
-            <button class="danger" onclick="runStageD(false)">Stage D 锁死</button>
-          </div>
-          <pre id="sb-op-output" style="display:none"></pre>
-        </div>
+            <div class="step-block">
+              <div class="step-head"><span class="step-badge"><span class="step-num">D</span> 锁死其余槽位与 Page 1/2（可选，跳过可保留换钥能力）</span></div>
+              <div class="row" style="margin-top:6px">
+                <input type="text" id="confirm-stage-d" class="grow" placeholder="确认词: LOCK-SECURE-BOOT" />
+                <button class="sm" onclick="runStageD(true)">预检</button>
+                <button class="danger sm" onclick="runStageD(false)">Stage D 锁死</button>
+              </div>
+            </div>
 
-        <div class="card">
-          <h2><span>阶段二：Page 58 硬件主密钥 & 防回滚</span></h2>
-          <p class="muted">先在 BOOTSEL 下执行 66 行空白预检，确认通过后烧录 DEVK + MKEK + Chaff；设备重启迁移期间切勿断电！</p>
-          <div class="row">
-            <input type="text" id="confirm-stage-2" class="grow" placeholder="确认烧写请输入: BURN-OTP-PAGE58" />
-            <button onclick="runBurnPage58(true)">66 行空白预检</button>
-            <button class="danger" onclick="runBurnPage58(false)">烧录 Page 58 主密钥</button>
+            <pre id="sb-op-output" class="console" style="display:none"></pre>
           </div>
 
-          <hr style="border:none;border-top:1px solid var(--border);margin:14px 0" />
-          <p class="muted">以下命令在正常重启进入 RS-Key 运行态后通过 CCID 执行：</p>
-          <div class="row">
-            <input type="text" id="confirm-lock58" class="grow" placeholder="老固件手动封闭: LOCK-PAGE58" />
-            <button onclick="runLock58(true)">预检</button>
-            <button class="warn" onclick="runLock58(false)">封闭 Page 58</button>
+          <div class="card">
+            <div class="card-head">
+              <h2 class="card-title">阶段二：Page 58 硬件主密钥 & 防回滚</h2>
+            </div>
+            <div class="step-block">
+              <div class="step-head"><span class="step-badge"><span class="step-num">1</span> 在 BOOTSEL 下烧录 DEVK + MKEK + Chaff</span></div>
+              <p class="card-sub" style="margin:4px 0 8px">先点 66 行空白预检；烧录完成重启迁移期间 5 到 10 秒切勿断电。</p>
+              <div class="row" style="margin-top:6px">
+                <input type="text" id="confirm-stage-2" class="grow" placeholder="确认词: BURN-OTP-PAGE58" />
+                <button class="sm" onclick="runBurnPage58(true)">66 行空白预检</button>
+                <button class="danger sm" onclick="runBurnPage58(false)">烧录 Page 58 主密钥</button>
+              </div>
+            </div>
+
+            <div class="step-block">
+              <div class="step-head"><span class="step-badge"><span class="step-num">2</span> 运行态 CCID 封闭 Page 58 访问锁（需按 SW1）</span></div>
+              <p class="card-sub" style="margin:4px 0 8px">v0.4.x 固件须在此手动封闭；若烧前设过 FIDO PIN 请先验证一次再拔插。</p>
+              <div class="row" style="margin-top:6px">
+                <input type="text" id="confirm-lock58" class="grow" placeholder="确认词: LOCK-PAGE58" />
+                <button class="sm" onclick="runLock58(true)">预检</button>
+                <button class="warn sm" onclick="runLock58(false)">封闭 Page 58</button>
+              </div>
+            </div>
+
+            <div class="step-block">
+              <div class="step-head"><span class="step-badge"><span class="step-num">3</span> 启用强制防回滚策略（需按 SW1）</span></div>
+              <div class="row" style="margin-top:6px">
+                <input type="text" id="confirm-rollback" class="grow" placeholder="确认词: ROLLBACK-REQUIRED" />
+                <button class="sm" onclick="runRollbackRequire(true)">预检</button>
+                <button class="danger sm" onclick="runRollbackRequire(false)">锁定 ROLLBACK_REQUIRED</button>
+              </div>
+            </div>
+
+            <pre id="otp-op-output" class="console" style="display:none"></pre>
           </div>
-          <div class="row">
-            <input type="text" id="confirm-rollback" class="grow" placeholder="开启防回滚: ROLLBACK-REQUIRED" />
-            <button onclick="runRollbackRequire(true)">预检</button>
-            <button class="danger" onclick="runRollbackRequire(false)">锁定 ROLLBACK_REQUIRED</button>
-          </div>
-          <pre id="otp-op-output" style="display:none"></pre>
         </div>
       </div>
     </section>
+
+    <footer class="workspace-foot">
+      <span id="workspace-path">工作数据目录: 检测中...</span>
+      <span><button class="ghost sm" onclick="openFolder('root')">在资源管理器打开工作目录</button></span>
+    </footer>
   </main>
 
   <script>
     const SESSION_TOKEN = "__RSK_SESSION_TOKEN__";
+    let toastTimer = null;
+
+    (function initTheme() {
+      const saved = localStorage.getItem("rsk_theme");
+      const theme = saved || (window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light");
+      applyTheme(theme);
+    })();
+
+    function applyTheme(t) {
+      document.documentElement.setAttribute("data-theme", t);
+      const btn = document.getElementById("btn-theme");
+      if (btn) btn.textContent = (t === "dark") ? "浅色" : "深色";
+    }
+
+    function toggleTheme() {
+      const cur = document.documentElement.getAttribute("data-theme") || "light";
+      const next = cur === "dark" ? "light" : "dark";
+      localStorage.setItem("rsk_theme", next);
+      applyTheme(next);
+    }
 
     function showToast(msg, kind) {
       const el = document.getElementById("toast");
-      el.className = "alert " + (kind || "ok");
-      el.textContent = msg;
-      el.style.display = "block";
+      document.getElementById("toast-msg").textContent = msg;
+      el.className = kind || "ok";
+      el.style.display = "flex";
+      if (toastTimer) clearTimeout(toastTimer);
+      toastTimer = setTimeout(hideToast, 6500);
+    }
+    function hideToast() {
+      document.getElementById("toast").style.display = "none";
+    }
+
+    async function copyText(txt, label) {
+      try {
+        await navigator.clipboard.writeText(txt);
+        showToast("已复制 " + (label || txt), "ok");
+      } catch (e) {
+        showToast("复制失败: " + e.message, "warn");
+      }
     }
 
     async function api(method, url, body) {
@@ -473,7 +1189,7 @@
 
     function switchTab(id, btn) {
       document.querySelectorAll(".tab-pane").forEach(p => p.classList.remove("active"));
-      document.querySelectorAll(".tab-btn").forEach(b => b.classList.remove("active"));
+      document.querySelectorAll(".seg-btn").forEach(b => b.classList.remove("active"));
       document.getElementById(id).classList.add("active");
       btn.classList.add("active");
     }
@@ -483,51 +1199,92 @@
         .replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
     }
 
+    function setChip(id, cls, text) {
+      const el = document.getElementById(id);
+      if (!el) return;
+      el.className = "status-chip " + (cls || "");
+      el.innerHTML = `<span class="dot"></span><span>${esc(text)}</span>`;
+    }
+
+    async function openFolder(target) {
+      try {
+        await api("POST", "/api/system/open-folder", { target: target });
+      } catch (e) { showToast("无法打开目录: " + e.message, "warn"); }
+    }
+
+    async function shutdownApp() {
+      if (!confirm("确定要退出 SoftX-FIDO Studio 后台服务吗？")) return;
+      try {
+        await api("POST", "/api/system/shutdown", {});
+        showToast("后台服务已安全关闭，可直接关闭此网页标签。", "ok");
+      } catch (e) {
+        showToast("服务已停止响应", "warn");
+      }
+    }
+
     async function loadEnv() {
-      const d = await api("GET", "/api/env");
-      const pico = document.getElementById("env-picotool");
-      const btn = document.getElementById("btn-install-picotool");
-      if (d.picotool) {
-        pico.className = "pill ok";
-        pico.textContent = "picotool: 就绪 (" + (d.picotoolVersion || "").split("\n")[0] + ")";
-        btn.style.display = "none";
-      } else {
-        pico.className = "pill warn";
-        pico.textContent = "picotool.exe: 未安装";
-        btn.style.display = "inline-block";
+      try {
+        const d = await api("GET", "/api/env");
+        const btn = document.getElementById("btn-install-picotool");
+        if (d.picotool) {
+          setChip("env-picotool", "ok", "picotool 就绪");
+          btn.style.display = "none";
+        } else {
+          setChip("env-picotool", "warn", "缺少 picotool");
+          btn.style.display = "inline-flex";
+        }
+        if (d.openssl || d.node) {
+          setChip("env-crypto", "ok", d.openssl ? "OpenSSL" : "Node Crypto");
+        } else {
+          setChip("env-crypto", "warn", "缺少密钥引擎");
+        }
+        setChip("env-gh", d.gh ? "ok" : "warn", d.gh ? "gh CLI 就绪" : "仅公开仓库");
+        if (d.hostRoot) {
+          document.getElementById("workspace-path").textContent = "工作数据目录: " + d.hostRoot + (d.embeddedPicotool ? " (单文件内置组件)" : "");
+        }
+      } catch (e) {
+        setChip("env-picotool", "bad", "服务离线");
       }
-      const cr = document.getElementById("env-crypto");
-      if (d.openssl || d.node) {
-        cr.className = "pill ok";
-        cr.textContent = "密钥引擎: " + (d.openssl ? "OpenSSL" : "Node Crypto");
-      } else {
-        cr.className = "pill warn";
-        cr.textContent = "密钥引擎: 未检测到 OpenSSL/Node";
-      }
-      const gh = document.getElementById("env-gh");
-      gh.className = "pill " + (d.gh ? "ok" : "warn");
-      gh.textContent = d.gh ? "gh CLI: 就绪" : "gh CLI: 未安装(仅公开仓库)";
     }
 
     async function installPicotool() {
       try {
-        showToast("正在从 GitHub Release (win-tools-latest) 下载补丁版 picotool.exe...", "warn");
-        const repo = document.getElementById("rel-repo").value.trim() || "as932256/softx-fido-offline-builder";
+        showToast("正在下载 ECDSA + 分区修复版 picotool.exe...", "warn");
+        const repo = document.getElementById("rel-repo").value.trim() || "as932256/softx-fido-yubikey5";
         const r = await api("POST", "/api/tools/install-picotool", { repo: repo });
-        showToast("picotool.exe 已安装到 " + r.path, "ok");
+        showToast("picotool.exe 已就位: " + r.path, "ok");
         await loadEnv();
       } catch (e) { showToast("下载 picotool 失败: " + e.message, "danger"); }
+    }
+
+    function updatePostureTile(tile, tone, text) {
+      if (!tile) return;
+      tile.className = "posture-tile " + (tone || "");
+      tile.querySelector(".posture-val").innerHTML = `<span class="badge-dot"></span><span>${esc(text)}</span>`;
     }
 
     async function loadDeviceStatus() {
       const sum = document.getElementById("dev-summary");
       const appEl = document.getElementById("dev-applets");
       const sealAct = document.getElementById("dev-seal-actions");
+      const heroTitle = document.getElementById("hero-title");
+      const heroMeta = document.getElementById("hero-meta");
+      const heroLed = document.getElementById("hero-led");
+      const tiles = document.querySelectorAll("#hero-posture .posture-tile");
+      const meter = document.getElementById("kv-meter");
       try {
         const d = await api("GET", "/api/device/status");
         if (!d.connected) {
-          sum.innerHTML = `<div class="k">连接状态</div><div class="v">${esc(d.message || "未检测到 RS-Key")}</div>`;
-          appEl.innerHTML = "";
+          heroTitle.textContent = "未检测到运行态安全密钥";
+          heroMeta.innerHTML = `<span>${esc(d.message || "如设备正处于 BOOTSEL 刷机模式，请切换到第 3 页“刷机与安全启动”")}</span>`;
+          heroLed.className = "hero-led";
+          meter.style.display = "none";
+          updatePostureTile(tiles[0], "", "未连接");
+          updatePostureTile(tiles[1], "", "未连接");
+          updatePostureTile(tiles[2], "", "未连接");
+          updatePostureTile(tiles[3], "", "未连接");
+          sum.innerHTML = `<div class="inset-row"><span class="inset-k">连接状态</span><span class="inset-v">${esc(d.message || "未检测到 RS-Key")}</span></div>`;
+          appEl.innerHTML = `<div class="inset-row"><span class="inset-k">状态</span><span class="inset-v">等待连接设备</span></div>`;
           sealAct.innerHTML = "";
           return;
         }
@@ -539,20 +1296,46 @@
         const fl = r.flash || {};
         const phy = r.phy || {};
 
-        let rows = [
-          ["读卡器", d.reader],
-          ["卡片 ATR", d.atr],
-          ["固件版本", m.fwVersion || "未知"],
-          ["管理序列号", m.serial != null ? ("0x" + m.serial.toString(16).toUpperCase() + " (" + m.serial + ")") : "-"],
-          ["芯片 8B ID", r.chipSerial || "-"],
-          ["配置锁", m.configLocked ? "已锁定" : "未锁定"],
-          ["USB 能力掩码", m.usbEnabled != null ? ("0x" + m.usbEnabled.toString(16).toUpperCase().padStart(4, "0")) : "-"],
-          ["KV 存储", fl.kvTotal ? `${Math.round(fl.used/1024)} KiB / ${Math.round(fl.kvTotal/1024)} KiB (文件数 ${fl.nfiles}, Flash ${Math.round(fl.flashSize/1024/1024)} MiB)` : "-"],
-          ["Secure Boot", r.available ? `enabled=${!!sb.enabled}, locked=${!!sb.locked}, bootkey=0x${(sb.bootkey||0).toString(16)}` : "不可用"],
-          ["防回滚策略", rb.capacity ? `required=${!!rb.required}, version=${rb.version}/${rb.capacity}` : "-"],
-          ["Page 58 封闭", os.label || "-"]
+        heroLed.className = "hero-led online";
+        heroTitle.textContent = d.reader || "RS-Key Security Key";
+        const serialHex = m.serial != null ? ("0x" + m.serial.toString(16).toUpperCase()) : "-";
+        heroMeta.innerHTML = `<span>协议版本 ${esc(m.fwVersion || "-")}</span><span>管理序列号 ${esc(serialHex)}</span><span>芯片 ID ${esc(r.chipSerial || "-")}</span>`;
+
+        updatePostureTile(tiles[0], sb.enabled ? "ok" : "warn", sb.enabled ? `已强制启用 (Slot ${sb.bootkey})` : "未开启强制验签");
+        updatePostureTile(tiles[1], rb.required ? "ok" : "warn", rb.required ? `已强制 (v${rb.version}/${rb.capacity})` : `未强制 (v${rb.version||0}/${rb.capacity||48})`);
+        const osLbl = os.label || "-";
+        let p58Tone = "";
+        let p58Short = "请在 BOOTSEL 验证";
+        if (osLbl.startsWith("SEALED")) { p58Tone = "ok"; p58Short = "已自动封闭"; }
+        else if (osLbl.startsWith("LEGACY_FIRMWARE")) { p58Tone = "ok"; p58Short = "v0.4 需手动封闭"; }
+        else if (osLbl.startsWith("UNPROVISIONED")) { p58Tone = "warn"; p58Short = "未烧录 Page 58"; }
+        else if (osLbl.startsWith("MIGRATION") || osLbl.startsWith("SCRUB")) { p58Tone = "warn"; p58Short = "待完成迁移"; }
+        updatePostureTile(tiles[2], p58Tone, p58Short);
+        updatePostureTile(tiles[3], m.configLocked ? "ok" : "", m.configLocked ? "已锁定" : "未锁定");
+
+        if (fl.kvTotal) {
+          meter.style.display = "block";
+          const pct = Math.min(100, Math.max(2, Math.round((fl.used / fl.kvTotal) * 100)));
+          document.getElementById("kv-meter-fill").style.width = pct + "%";
+          document.getElementById("kv-meter-text").textContent = `${Math.round(fl.used/1024)} KiB / ${Math.round(fl.kvTotal/1024)} KiB（文件数 ${fl.nfiles}，Flash ${Math.round(fl.flashSize/1024/1024)} MiB）`;
+        } else {
+          meter.style.display = "none";
+        }
+
+        const copyable = (val, lbl) => val ? `<span class="copy-chip" onclick="copyText('${esc(val)}','${esc(lbl)}')" title="点击复制">${esc(val)}</span>` : "-";
+        const rows = [
+          ["读卡器", esc(d.reader)],
+          ["卡片 ATR", copyable(d.atr, "ATR")],
+          ["固件版本", esc(m.fwVersion || "未知")],
+          ["管理序列号", esc(m.serial != null ? (serialHex + " (" + m.serial + ")") : "-")],
+          ["芯片 8B ID", copyable(r.chipSerial || "", "Chip ID")],
+          ["配置锁", esc(m.configLocked ? "已锁定" : "未锁定")],
+          ["USB 能力掩码", esc(m.usbEnabled != null ? ("0x" + m.usbEnabled.toString(16).toUpperCase().padStart(4, "0")) : "-")],
+          ["Secure Boot", esc(r.available ? `enabled=${!!sb.enabled}, locked=${!!sb.locked}, bootkey=0x${(sb.bootkey||0).toString(16)}` : "不可用")],
+          ["防回滚策略", esc(rb.capacity ? `required=${!!rb.required}, version=${rb.version}/${rb.capacity}` : "-")],
+          ["Page 58 状态", esc(os.label || "-")]
         ];
-        sum.innerHTML = rows.map(x => `<div class="k">${esc(x[0])}</div><div class="v">${esc(x[1])}</div>`).join("");
+        sum.innerHTML = rows.map(x => `<div class="inset-row"><span class="inset-k">${esc(x[0])}</span><span class="inset-v">${x[1]}</span></div>`).join("");
 
         if (m.usbEnabled != null) {
           document.querySelectorAll("#cap-checks input").forEach(cb => {
@@ -566,18 +1349,18 @@
         if (phy.product) document.getElementById("phy-prod").value = phy.product;
 
         const ap = d.applets || {};
-        let appRows = [
+        const appRows = [
           ["PIV", ap.piv && ap.piv.ok ? ("就绪 v" + ap.piv.version) : "未开启/不可用"],
           ["OpenPGP", ap.openpgp && ap.openpgp.ok ? ("就绪 (PIN 重试: " + ap.openpgp.pinRetries + ")") : "未开启/不可用"],
           ["OATH", ap.oath && ap.oath.ok ? ("就绪 (凭证数: " + (ap.oath.credentials || []).length + ")") : "未开启/不可用"],
           ["OATH 列表", ap.oath && ap.oath.credentials && ap.oath.credentials.length ? ap.oath.credentials.join(", ") : "(空)"]
         ];
-        appEl.innerHTML = appRows.map(x => `<div class="k">${esc(x[0])}</div><div class="v">${esc(x[1])}</div>`).join("");
+        appEl.innerHTML = appRows.map(x => `<div class="inset-row"><span class="inset-k">${esc(x[0])}</span><span class="inset-v">${esc(x[1])}</span></div>`).join("");
         sealAct.innerHTML = (os.pendingActions && os.pendingActions.length)
-          ? `<div class="alert warn" style="margin-top:10px">待迁移项：<ul>${os.pendingActions.map(a => `<li>${esc(a)}</li>`).join("")}</ul></div>`
+          ? `<div class="callout warn" style="margin:12px 0 0"><div><strong>待迁移项：</strong><ul style="margin:4px 0 0;padding-left:18px">${os.pendingActions.map(a => `<li>${esc(a)}</li>`).join("")}</ul></div></div>`
           : "";
       } catch (e) {
-        sum.innerHTML = `<div class="k">错误</div><div class="v">${esc(e.message)}</div>`;
+        sum.innerHTML = `<div class="inset-row"><span class="inset-k">错误</span><span class="inset-v">${esc(e.message)}</span></div>`;
       }
     }
 
@@ -616,23 +1399,38 @@
         if (bootsel) showToast("正在请求进入 BOOTSEL，请按一下板载 SW1 确认...", "warn");
         const r = await api("POST", "/api/device/reboot", { bootsel: bootsel });
         showToast(r.message, "ok");
-        setTimeout(() => { loadDeviceStatus(); loadBootsel(); }, 1500);
+        setTimeout(() => { loadDeviceStatus(); loadBootsel(); }, 1600);
       } catch (e) { showToast(e.message, "danger"); }
     }
 
     async function loadKeys() {
       const d = await api("GET", "/api/keys");
       const keys = d.keys || [];
-      const tbl = document.getElementById("keys-table");
+      const list = document.getElementById("keys-list");
       const sel = document.getElementById("sign-key-name");
       if (!keys.length) {
-        tbl.innerHTML = `<p class="muted">暂无私钥，请先生成一个 secp256k1 私钥。</p>`;
+        list.innerHTML = `<div class="callout" style="margin-top:12px">暂无私钥，请先生成一个 secp256k1 签名私钥。</div>`;
         sel.innerHTML = `<option value="">(无可用私钥)</option>`;
         return;
       }
-      tbl.innerHTML = `<table><thead><tr><th>名称</th><th>保护</th><th>公钥 SHA-256 / bootkey0</th></tr></thead><tbody>` +
-        keys.map(k => `<tr><td><b>${esc(k.name)}</b></td><td>${k.encrypted ? "PKCS#8 加密" : "无口令"}</td><td style="font-family:var(--mono)">${esc((k.bootkey0Hex || k.pubDerSha256 || "").slice(0, 24))}...</td></tr>`).join("") +
-        `</tbody></table>`;
+      list.innerHTML = keys.map(k => {
+        const fp = k.bootkey0Hex || k.pubDerSha256 || "";
+        return `
+          <div class="key-item">
+            <div>
+              <div class="key-title">
+                <span>${esc(k.name)}</span>
+                <span class="tag ${k.encrypted ? "ok" : "warn"}">${k.encrypted ? "PKCS#8 AES-256" : "无口令"}</span>
+              </div>
+              <div style="font-size:11.5px;color:var(--text-2);margin-top:4px;font-family:var(--mono)">${esc(fp ? fp.slice(0, 32) + "..." : "(签完固件后自动生成 otp_secureboot.json)")}</div>
+            </div>
+            <div style="display:flex;gap:6px">
+              ${fp ? `<button class="sm" onclick="copyText('${esc(fp)}','公钥指纹')">复制指纹</button>` : ""}
+              <button class="sm" onclick="openFolder('keys')">查看文件</button>
+            </div>
+          </div>
+        `;
+      }).join("");
       sel.innerHTML = keys.map(k => `<option value="${esc(k.name)}">${esc(k.name)} (${k.encrypted ? "加密" : "无口令"})</option>`).join("");
     }
 
@@ -641,7 +1439,7 @@
         const name = document.getElementById("key-new-name").value.trim();
         const pass = document.getElementById("key-new-pass").value;
         await api("POST", "/api/keys/generate", { name: name, passphrase: pass, overwrite: false });
-        showToast("已生成 secp256k1 私钥 '" + name + "'，请务必离线备份 web-host/keys/" + name, "ok");
+        showToast("已生成 secp256k1 私钥 '" + name + "'，请务必保存进 Bitwarden！", "ok");
         await loadKeys();
       } catch (e) { showToast(e.message, "danger"); }
     }
@@ -652,7 +1450,7 @@
         const pem = document.getElementById("key-imp-pem").value;
         const pass = document.getElementById("key-imp-pass").value;
         await api("POST", "/api/keys/import", { name: name, pem: pem, passphrase: pass, overwrite: false });
-        showToast("已校验并导入私钥 '" + name + "'", "ok");
+        showToast("已校验 secp256k1 并导入私钥 '" + name + "'", "ok");
         await loadKeys();
       } catch (e) { showToast(e.message, "danger"); }
     }
@@ -665,7 +1463,7 @@
     async function fetchRelease() {
       const box = document.getElementById("rel-assets");
       try {
-        box.innerHTML = `<p class="muted">正在查询 GitHub Release...</p>`;
+        box.innerHTML = `<p class="card-sub">正在查询 GitHub Release...</p>`;
         const repo = document.getElementById("rel-repo").value.trim();
         const tag = document.getElementById("rel-tag").value.trim();
         const d = await api("GET", `/api/releases?repo=${encodeURIComponent(repo)}&tag=${encodeURIComponent(tag)}`);
@@ -678,12 +1476,23 @@
           name: a.name || "",
           url: a.url || a.browser_download_url || ""
         }));
-        box.innerHTML = `<p class="muted">Release: <b>${esc(relTag)}</b></p><table><thead><tr><th>文件名</th><th>大小</th><th>操作</th></tr></thead><tbody>` +
+        box.innerHTML = `<div style="font-size:12.5px;color:var(--text-2);margin-bottom:6px">Release Tag: <b>${esc(relTag)}</b></div><div class="inset-list">` +
           assets.map((a, idx) => {
-            return `<tr><td>${esc(a.name)}</td><td>${Math.round((a.size||0)/1024)} KB</td><td><button onclick="downloadAssetIdx(${idx})">下载</button></td></tr>`;
-          }).join("") + `</tbody></table>`;
+            const n = a.name || "";
+            let badge = "";
+            if (n.endsWith(".elf") && n.includes("wipe")) badge = `<span class="tag warn">擦除 ELF</span>`;
+            else if (n.endsWith(".elf")) badge = `<span class="tag blue">待签名 ELF</span>`;
+            else if (n.endsWith(".uf2")) badge = `<span class="tag">UF2</span>`;
+            return `<div class="inset-row">
+              <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap"><span style="font-family:var(--mono);font-size:12px">${esc(n)}</span>${badge}</div>
+              <div style="display:flex;align-items:center;gap:10px;flex-shrink:0">
+                <span style="color:var(--text-3);font-size:12px">${Math.round((a.size||0)/1024)} KB</span>
+                <button class="sm" onclick="downloadAssetIdx(${idx})">下载</button>
+              </div>
+            </div>`;
+          }).join("") + `</div>`;
       } catch (e) {
-        box.innerHTML = `<div class="alert danger">${esc(e.message)}</div>`;
+        box.innerHTML = `<div class="callout danger">${esc(e.message)}</div>`;
       }
     }
 
@@ -693,7 +1502,7 @@
       try {
         showToast("正在下载 " + item.name + "...", "warn");
         const r = await api("POST", "/api/releases/download", item);
-        showToast("已下载到 " + r.path, "ok");
+        showToast("已下载: " + r.name, "ok");
         await loadLocalFiles();
       } catch (e) { showToast("下载失败: " + e.message, "danger"); }
     }
@@ -725,7 +1534,8 @@
           const sb = b.source.startsWith("output/") ? 0 : (b.source.startsWith("keys/") ? 1 : 2);
           return sa - sb;
         });
-      fwSel.innerHTML = elfs.length ? elfs.filter(f => !f.name.includes("wipe")).map(fmt).join("") : `<option value="">(未找到 .elf)</option>`;
+
+      fwSel.innerHTML = elfs.length ? elfs.filter(f => !f.name.includes("wipe")).map(fmt).join("") : `<option value="">(未找到 .elf，请先拉取下载)</option>`;
       wipeSel.innerHTML = `<option value="">（不同步签名 wipe）</option>` + elfs.filter(f => f.name.includes("wipe")).map(fmt).join("");
       flashSel.innerHTML = uf2Sorted.length ? uf2Sorted.map(fmt).join("") : `<option value="">(未找到 .uf2)</option>`;
       otpSel.innerHTML = otpJsons.length ? otpJsons.map(fmt).join("") : `<option value="">(未找到 otp_secureboot.json)</option>`;
@@ -735,7 +1545,7 @@
       const outEl = document.getElementById("sign-output");
       try {
         outEl.style.display = "block";
-        outEl.textContent = "正在调用 ECDSA 补丁版 picotool 执行签名与校验...";
+        outEl.textContent = "正在调用 ECDSA 补丁版 picotool 执行签名与验签门禁...";
         const r = await api("POST", "/api/sign", {
           firmwareElf: document.getElementById("sign-fw-elf").value,
           wipeElf: document.getElementById("sign-wipe-elf").value,
@@ -746,7 +1556,7 @@
           rollback: parseInt(document.getElementById("sign-rollback").value, 10)
         });
         outEl.textContent = (r.logs || []).join("\n") + "\n\n输出目录: " + r.outputDir + "\n\n" + (r.verifyReport || "");
-        showToast("签名与验签门禁全部通过！请先刷入 firmware-signed.uf2 测试", "ok");
+        showToast("签名与验签门禁全部通过！", "ok");
         await loadLocalFiles();
         await loadKeys();
       } catch (e) {
@@ -757,16 +1567,26 @@
 
     async function loadBootsel() {
       const el = document.getElementById("bootsel-info");
+      const rawEl = document.getElementById("bootsel-raw");
       try {
         const d = await api("GET", "/api/bootsel/status");
         el.innerHTML = [
           ["picotool.exe", d.hasPicotool ? "已就绪" : "未安装"],
-          ["BOOTSEL U 盘", (d.drives && d.drives.length) ? d.drives.join(", ") : "未检测到"],
+          ["BOOTSEL 盘符", (d.drives && d.drives.length) ? d.drives.join(", ") : "未检测到"],
           ["WinUSB 设备", d.multiple ? "警告：检测到多台 RP2350！" : (d.detected ? "已检测到 1 台 RP2350" : "未检测到")]
-        ].map(x => `<div class="k">${esc(x[0])}</div><div class="v">${esc(x[1])}</div>`).join("") +
-        `<div class="k">picotool info</div><div class="v"><pre style="margin:0">${esc(d.rawInfo || "")}</pre></div>`;
+        ].map(x => `<div class="inset-row"><span class="inset-k">${esc(x[0])}</span><span class="inset-v">${esc(x[1])}</span></div>`).join("");
+        if (d.rawInfo) {
+          rawEl.style.display = "block";
+          rawEl.textContent = d.rawInfo;
+        } else {
+          rawEl.style.display = "none";
+        }
+        const led = document.getElementById("hero-led");
+        if (d.detected && led && !led.classList.contains("online")) {
+          led.className = "hero-led bootsel";
+        }
       } catch (e) {
-        el.innerHTML = `<div class="k">错误</div><div class="v">${esc(e.message)}</div>`;
+        el.innerHTML = `<div class="inset-row"><span class="inset-k">错误</span><span class="inset-v">${esc(e.message)}</span></div>`;
       }
     }
 
@@ -774,14 +1594,14 @@
       const outEl = document.getElementById("flash-output");
       try {
         outEl.style.display = "block";
-        outEl.textContent = "正在通过 picotool 刷写 UF2...";
+        outEl.textContent = "正在通过 picotool 刷写并校验回读 UF2...";
         const r = await api("POST", "/api/bootsel/flash", {
           uf2Path: document.getElementById("flash-uf2-path").value,
           reboot: document.getElementById("flash-reboot").checked
         });
         outEl.textContent = r.output || "刷写完成";
-        showToast("UF2 刷写成功", "ok");
-        setTimeout(() => { loadBootsel(); loadDeviceStatus(); }, 1500);
+        showToast("UF2 刷写校验成功", "ok");
+        setTimeout(() => { loadBootsel(); loadDeviceStatus(); }, 1600);
       } catch (e) {
         outEl.textContent = "刷写失败: " + e.message;
         showToast(e.message, "danger");
@@ -801,13 +1621,17 @@
         ["Page 1/2 写锁", `locked=${st.pagesLocked}, sealed=${st.pagesSealed}`],
         ["防回滚", `required=${st.rollbackRequired}, bootVersion=${st.bootVersion}/48`]
       ];
-      sum.innerHTML = rows.map(x => `<div class="k">${esc(x[0])}</div><div class="v">${esc(x[1])}</div>`).join("");
-      slotsEl.innerHTML = (st.slots || []).map(s => `
-        <div class="slot-box">
-          <div><b>Slot ${s.slot}</b>: ${s.present ? "已写入" : "空"} | ${s.valid ? "KEY_VALID" : "-"} | ${s.revoked ? "REVOKED" : "-"}</div>
-          <div class="muted" style="font-family:var(--mono);margin-top:4px">${esc(s.fingerprintHex ? s.fingerprintHex.slice(0, 32) + "..." : "(空白)")}</div>
-        </div>
-      `).join("");
+      sum.innerHTML = rows.map(x => `<div class="inset-row"><span class="inset-k">${esc(x[0])}</span><span class="inset-v">${esc(x[1])}</span></div>`).join("");
+      slotsEl.innerHTML = (st.slots || []).map(s => {
+        const cls = s.revoked ? "revoked" : ((s.present && s.valid) ? "valid" : "");
+        return `
+          <div class="slot-box ${cls}">
+            <div style="font-weight:600">Slot ${s.slot}: ${s.present ? "已写入" : "空"}</div>
+            <div style="font-size:11.5px;margin-top:2px">${s.valid ? "KEY_VALID" : "未启用"} | ${s.revoked ? "REVOKED" : "未吊销"}</div>
+            <div style="font-family:var(--mono);font-size:11px;color:var(--text-2);margin-top:6px;word-break:break-all">${esc(s.fingerprintHex ? s.fingerprintHex.slice(0, 32) + "..." : "(空白)")}</div>
+          </div>
+        `;
+      }).join("");
     }
 
     async function loadSecureBootState() {
@@ -815,7 +1639,7 @@
         const st = await api("GET", "/api/secureboot/state");
         renderSecureBootState(st);
       } catch (e) {
-        document.getElementById("sb-state-summary").innerHTML = `<div class="k">读取失败</div><div class="v">${esc(e.message)}</div>`;
+        document.getElementById("sb-state-summary").innerHTML = `<div class="inset-row"><span class="inset-k">读取失败</span><span class="inset-v">${esc(e.message)}</span></div>`;
       }
     }
 

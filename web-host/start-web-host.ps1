@@ -9,6 +9,7 @@ $HostRoot = Split-Path -Parent $MyInvocation.MyCommand.Path
 $BinDir = Join-Path $HostRoot 'bin'
 $ExePath = Join-Path $BinDir 'RskWebHost.exe'
 $SrcPath = Join-Path $HostRoot 'src\RskWebHost.cs'
+$IndexPath = Join-Path $HostRoot 'static\index.html'
 
 New-Item -ItemType Directory -Force -Path $BinDir | Out-Null
 
@@ -28,7 +29,8 @@ if ($needBuild) {
         throw "未找到 .NET Framework 4.x csc.exe，无法编译 RskWebHost.cs"
     }
     Write-Host "Compiling RskWebHost.exe..." -ForegroundColor Cyan
-    & $csc /nologo /target:exe /optimize+ "/out:$ExePath" /reference:System.Web.Extensions.dll $SrcPath
+    $refs = 'System.Web.Extensions.dll,System.Windows.Forms.dll,System.Drawing.dll,System.IO.Compression.dll,System.IO.Compression.FileSystem.dll'
+    & $csc /nologo /target:winexe /optimize+ "/out:$ExePath" "/reference:$refs" "/resource:$IndexPath,RSK.index.html" $SrcPath
     if ($LASTEXITCODE -ne 0) {
         throw "csc.exe 编译失败 (exit=$LASTEXITCODE)"
     }
@@ -39,4 +41,4 @@ if ($NoBrowser) {
     $argsList += '--no-browser'
 }
 
-& $ExePath @argsList
+Start-Process -FilePath $ExePath -ArgumentList $argsList -WorkingDirectory $HostRoot

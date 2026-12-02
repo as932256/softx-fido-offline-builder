@@ -2,15 +2,20 @@ using System;
 using System.Collections;
 using System.Collections.Generic;
 using System.Diagnostics;
+using System.Drawing;
+using System.Drawing.Drawing2D;
 using System.Globalization;
 using System.IO;
+using System.IO.Compression;
 using System.Net;
+using System.Reflection;
 using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.RegularExpressions;
 using System.Threading;
 using System.Web.Script.Serialization;
+using System.Windows.Forms;
 
 namespace SoftXFido.WebHost
 {
@@ -24,13 +29,29 @@ namespace SoftXFido.WebHost
         public static string StaticDir;
         public static string SessionToken;
         public static int Port = 8765;
+        public static bool HasEmbeddedPicotool = false;
+
+        private static HttpListener _listener;
+        private static ManualResetEvent _shutdownEvent = new ManualResetEvent(false);
+        private static ApplicationContext _appCtx;
+        private static NotifyIcon _trayIcon;
+        private static bool _forceDevStatic = false;
+        private static IntPtr _trayIconHandle = IntPtr.Zero;
+
+        [DllImport("user32.dll")]
+        private static extern bool SetProcessDPIAware();
+
+        [DllImport("user32.dll")]
+        private static extern bool DestroyIcon(IntPtr handle);
 
         [STAThread]
         private static int Main(string[] args)
         {
             ServicePointManager.SecurityProtocol = (SecurityProtocolType)3072 | (SecurityProtocolType)768 | SecurityProtocolType.Tls;
+            try { SetProcessDPIAware(); } catch { }
 
             bool openBrowser = true;
+            bool useTray = true;
             string customRoot = null;
             for (int i = 0; i < args.Length; i++)
             {
@@ -47,6 +68,23 @@ namespace SoftXFido.WebHost
                 {
                     openBrowser = false;
                 }
+                else if (args[i] == "--no-tray" || args[i] == "--headless")
+                {
+                    useTray = false;
+                }
+                else if (args[i] == "--dev")
+                {
+                    _forceDevStatic = true;
+                }
+            }
+
+            string prefix = string.Format("http://127.0.0.1:{0}/", Port);
+
+            // If another SoftX-FIDO Studio instance is already listening on this port, open its URL cleanly.
+            if (TryPingRunningHost(prefix))
+            {
+                if (openBrowser) OpenUrl(prefix);
+                return 0;
             }
 
             HostRoot = ResolveHostRoot(customRoot);
@@ -61,6 +99,8 @@ namespace SoftXFido.WebHost
             Directory.CreateDirectory(OutputDir);
             Directory.CreateDirectory(BinDir);
 
+            EnsureEmbeddedPicotoolExtracted();
+
             byte[] tokBytes = new byte[24];
             using (var rng = new RNGCryptoServiceProvider())
             {
@@ -68,40 +108,56 @@ namespace SoftXFido.WebHost
             }
             SessionToken = BytesToHex(tokBytes);
 
-            string prefix = string.Format("http://127.0.0.1:{0}/", Port);
-            var listener = new HttpListener();
-            listener.Prefixes.Add(prefix);
+            _listener = new HttpListener();
+            _listener.Prefixes.Add(prefix);
             try
             {
-                listener.Start();
+                _listener.Start();
             }
             catch (Exception ex)
             {
-                Console.Error.WriteLine("Failed to bind " + prefix + ": " + ex.Message);
+                string msg = "无法绑定本地监听端口 " + prefix + "\n\n" + ex.Message;
+                if (useTray && Environment.UserInteractive)
+                    MessageBox.Show(msg, "SoftX-FIDO Studio", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                else
+                    Console.Error.WriteLine("Failed to bind " + prefix + ": " + ex.Message);
                 return 1;
             }
 
-            Console.WriteLine("SoftX-FIDO / RS-Key Web Host listening on " + prefix);
+            Console.WriteLine("SoftX-FIDO Studio listening on " + prefix);
             Console.WriteLine("Root: " + HostRoot);
-            Console.WriteLine("Press Ctrl+C to stop.");
 
-            if (openBrowser)
+            Thread acceptThread = new Thread(AcceptLoop);
+            acceptThread.IsBackground = true;
+            acceptThread.Start();
+
+            if (openBrowser) OpenUrl(prefix);
+
+            if (useTray && Environment.UserInteractive)
             {
-                try
-                {
-                    Process.Start(new ProcessStartInfo(prefix) { UseShellExecute = true });
-                }
-                catch { }
+                RunTrayLoop(prefix);
             }
+            else
+            {
+                _shutdownEvent.WaitOne();
+            }
+            return 0;
+        }
 
-            while (listener.IsListening)
+        private static void AcceptLoop()
+        {
+            while (_listener != null && _listener.IsListening)
             {
                 try
                 {
-                    HttpListenerContext ctx = listener.GetContext();
+                    HttpListenerContext ctx = _listener.GetContext();
                     ThreadPool.QueueUserWorkItem(delegate { HandleRequest(ctx); });
                 }
                 catch (HttpListenerException)
+                {
+                    break;
+                }
+                catch (ObjectDisposedException)
                 {
                     break;
                 }
@@ -110,20 +166,231 @@ namespace SoftXFido.WebHost
                     Console.Error.WriteLine("Accept error: " + ex.Message);
                 }
             }
-            return 0;
+        }
+
+        private static void OpenUrl(string url)
+        {
+            try
+            {
+                Process.Start(new ProcessStartInfo(url) { UseShellExecute = true });
+            }
+            catch { }
+        }
+
+        private static bool TryPingRunningHost(string prefix)
+        {
+            try
+            {
+                var req = (HttpWebRequest)WebRequest.Create(prefix + "api/session");
+                req.Method = "GET";
+                req.Timeout = 500;
+                req.ReadWriteTimeout = 500;
+                using (var resp = (HttpWebResponse)req.GetResponse())
+                using (var sr = new StreamReader(resp.GetResponseStream(), Encoding.UTF8))
+                {
+                    string body = sr.ReadToEnd();
+                    return resp.StatusCode == HttpStatusCode.OK && body.IndexOf("\"token\"", StringComparison.Ordinal) >= 0;
+                }
+            }
+            catch
+            {
+                return false;
+            }
+        }
+
+        private static Icon BuildTrayIcon()
+        {
+            using (var bmp = new Bitmap(32, 32))
+            using (var g = Graphics.FromImage(bmp))
+            {
+                g.SmoothingMode = SmoothingMode.AntiAlias;
+                g.Clear(Color.Transparent);
+                using (var path = new GraphicsPath())
+                {
+                    int r = 8;
+                    path.AddArc(1, 1, r * 2, r * 2, 180, 90);
+                    path.AddArc(31 - r * 2, 1, r * 2, r * 2, 270, 90);
+                    path.AddArc(31 - r * 2, 31 - r * 2, r * 2, r * 2, 0, 90);
+                    path.AddArc(1, 31 - r * 2, r * 2, r * 2, 90, 90);
+                    path.CloseFigure();
+                    using (var bg = new LinearGradientBrush(new Point(0, 0), new Point(32, 32),
+                        Color.FromArgb(10, 132, 255), Color.FromArgb(0, 81, 179)))
+                    {
+                        g.FillPath(bg, path);
+                    }
+                }
+                using (var pen = new Pen(Color.White, 2.2f))
+                {
+                    pen.StartCap = LineCap.Round;
+                    pen.EndCap = LineCap.Round;
+                    g.DrawEllipse(pen, 10, 7, 12, 12);
+                    g.DrawLine(pen, 16, 19, 16, 26);
+                    g.DrawLine(pen, 16, 23, 20, 23);
+                }
+                _trayIconHandle = bmp.GetHicon();
+                return Icon.FromHandle(_trayIconHandle);
+            }
+        }
+
+        private static void RunTrayLoop(string prefix)
+        {
+            Application.EnableVisualStyles();
+            Application.SetCompatibleTextRenderingDefault(false);
+            _appCtx = new ApplicationContext();
+
+            var menu = new ContextMenuStrip();
+            var itemOpen = new ToolStripMenuItem("打开 SoftX-FIDO Studio 网页控制台");
+            itemOpen.Font = new Font(itemOpen.Font, FontStyle.Bold);
+            itemOpen.Click += delegate { OpenUrl(prefix); };
+
+            var itemFolder = new ToolStripMenuItem("打开工作数据目录");
+            itemFolder.Click += delegate
+            {
+                try { Process.Start("explorer.exe", HostRoot); } catch { }
+            };
+
+            var itemKeys = new ToolStripMenuItem("打开签名密钥目录 (keys)");
+            itemKeys.Click += delegate
+            {
+                try { Process.Start("explorer.exe", KeysDir); } catch { }
+            };
+
+            var itemExit = new ToolStripMenuItem("退出 SoftX-FIDO Studio");
+            itemExit.Click += delegate { PerformShutdown(); };
+
+            menu.Items.Add(itemOpen);
+            menu.Items.Add(new ToolStripSeparator());
+            menu.Items.Add(itemFolder);
+            menu.Items.Add(itemKeys);
+            menu.Items.Add(new ToolStripSeparator());
+            menu.Items.Add(itemExit);
+
+            _trayIcon = new NotifyIcon();
+            _trayIcon.Icon = BuildTrayIcon();
+            _trayIcon.Text = "SoftX-FIDO Studio (" + prefix + ")";
+            _trayIcon.ContextMenuStrip = menu;
+            _trayIcon.Visible = true;
+            _trayIcon.DoubleClick += delegate { OpenUrl(prefix); };
+
+            try
+            {
+                Application.Run(_appCtx);
+            }
+            finally
+            {
+                CleanupTray();
+            }
+        }
+
+        private static void CleanupTray()
+        {
+            if (_trayIcon != null)
+            {
+                _trayIcon.Visible = false;
+                _trayIcon.Dispose();
+                _trayIcon = null;
+            }
+            if (_trayIconHandle != IntPtr.Zero)
+            {
+                try { DestroyIcon(_trayIconHandle); } catch { }
+                _trayIconHandle = IntPtr.Zero;
+            }
+        }
+
+        public static void TriggerShutdownAsync()
+        {
+            ThreadPool.QueueUserWorkItem(delegate
+            {
+                Thread.Sleep(150);
+                PerformShutdown();
+            });
+        }
+
+        private static void PerformShutdown()
+        {
+            try { if (_listener != null) _listener.Stop(); } catch { }
+            _shutdownEvent.Set();
+            if (_appCtx != null)
+            {
+                try { _appCtx.ExitThread(); } catch { }
+            }
+        }
+
+        private static void EnsureEmbeddedPicotoolExtracted()
+        {
+            Assembly asm = Assembly.GetExecutingAssembly();
+            Stream res = asm.GetManifestResourceStream("RSK.picotool.zip");
+            if (res == null) return;
+            HasEmbeddedPicotool = true;
+            using (res)
+            {
+                byte[] zipBytes;
+                using (var ms = new MemoryStream())
+                {
+                    res.CopyTo(ms);
+                    zipBytes = ms.ToArray();
+                }
+                string digest;
+                using (var sha = SHA256.Create())
+                {
+                    digest = BytesToHex(sha.ComputeHash(zipBytes));
+                }
+                string marker = Path.Combine(BinDir, ".picotool-bundle.sha256");
+                string picoPath = Path.Combine(BinDir, "picotool.exe");
+                if (File.Exists(picoPath) && File.Exists(marker))
+                {
+                    string prev = File.ReadAllText(marker, Encoding.UTF8).Trim();
+                    if (string.Equals(prev, digest, StringComparison.OrdinalIgnoreCase))
+                        return;
+                }
+
+                string binRootFull = Path.GetFullPath(BinDir).TrimEnd(Path.DirectorySeparatorChar) + Path.DirectorySeparatorChar;
+                using (var msZip = new MemoryStream(zipBytes))
+                using (var za = new ZipArchive(msZip, ZipArchiveMode.Read))
+                {
+                    for (int i = 0; i < za.Entries.Count; i++)
+                    {
+                        ZipArchiveEntry entry = za.Entries[i];
+                        if (string.IsNullOrEmpty(entry.Name)) continue;
+                        string dest = Path.GetFullPath(Path.Combine(BinDir, entry.Name));
+                        if (!dest.StartsWith(binRootFull, StringComparison.OrdinalIgnoreCase)) continue;
+                        entry.ExtractToFile(dest, true);
+                    }
+                }
+                File.WriteAllText(marker, digest + "\n", new UTF8Encoding(false));
+            }
+        }
+
+        private static bool LooksLikeWorkspaceDir(string dir)
+        {
+            if (string.IsNullOrEmpty(dir) || !Directory.Exists(dir)) return false;
+            return Directory.Exists(Path.Combine(dir, "keys")) ||
+                   Directory.Exists(Path.Combine(dir, "src")) ||
+                   Directory.Exists(Path.Combine(dir, "static"));
         }
 
         private static string ResolveHostRoot(string customRoot)
         {
             if (!string.IsNullOrEmpty(customRoot))
                 return Path.GetFullPath(customRoot);
+
             string exeDir = AppDomain.CurrentDomain.BaseDirectory.TrimEnd('\\', '/');
-            if (Directory.Exists(Path.Combine(exeDir, "static")))
+            if (LooksLikeWorkspaceDir(exeDir))
                 return exeDir;
-            string parent = Directory.GetParent(exeDir) != null ? Directory.GetParent(exeDir).FullName : exeDir;
-            if (Directory.Exists(Path.Combine(parent, "static")))
-                return parent;
-            return Directory.GetCurrentDirectory();
+
+            DirectoryInfo par = Directory.GetParent(exeDir);
+            if (par != null && LooksLikeWorkspaceDir(par.FullName))
+                return par.FullName;
+
+            string subWebHost = Path.Combine(exeDir, "web-host");
+            if (LooksLikeWorkspaceDir(subWebHost))
+                return subWebHost;
+
+            string portable = Path.Combine(exeDir, "SoftX-FIDO-Data");
+            if (Directory.Exists(portable))
+                return portable;
+
+            return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "SoftX-FIDO");
         }
 
         private static void HandleRequest(HttpListenerContext ctx)
@@ -206,13 +473,30 @@ namespace SoftXFido.WebHost
 
         private static void ServeIndex(HttpListenerResponse res)
         {
-            string file = Path.Combine(StaticDir, "index.html");
-            if (!File.Exists(file))
+            string diskFile = Path.Combine(StaticDir, "index.html");
+            Assembly asm = Assembly.GetExecutingAssembly();
+            bool hasEmbedded = asm.GetManifestResourceInfo("RSK.index.html") != null;
+
+            bool useDisk = File.Exists(diskFile) && (!hasEmbedded || _forceDevStatic ||
+                File.GetLastWriteTimeUtc(diskFile) > File.GetLastWriteTimeUtc(asm.Location));
+
+            string html = null;
+            if (useDisk)
             {
-                WriteJsonError(res, 404, "static/index.html not found");
+                html = File.ReadAllText(diskFile, Encoding.UTF8);
+            }
+            else if (hasEmbedded)
+            {
+                using (Stream s = asm.GetManifestResourceStream("RSK.index.html"))
+                using (var sr = new StreamReader(s, Encoding.UTF8))
+                    html = sr.ReadToEnd();
+            }
+
+            if (html == null)
+            {
+                WriteJsonError(res, 404, "index.html not found");
                 return;
             }
-            string html = File.ReadAllText(file, Encoding.UTF8);
             html = html.Replace("__RSK_SESSION_TOKEN__", SessionToken);
             byte[] data = Encoding.UTF8.GetBytes(html);
             res.StatusCode = 200;
@@ -2341,7 +2625,17 @@ namespace SoftXFido.WebHost
                 string api = string.IsNullOrWhiteSpace(tag)
                     ? string.Format("https://api.github.com/repos/{0}/releases/latest", repo)
                     : string.Format("https://api.github.com/repos/{0}/releases/tags/{1}", repo, Uri.EscapeDataString(tag.Trim()));
-                jsonText = HttpGetString(api);
+                try
+                {
+                    jsonText = HttpGetString(api);
+                }
+                catch (WebException wex)
+                {
+                    var resp = wex.Response as HttpWebResponse;
+                    if (resp != null && resp.StatusCode == HttpStatusCode.NotFound && string.IsNullOrEmpty(gh))
+                        throw new UserErrorException(404, "未找到 Release (404)：如仓库 " + repo + " 为私有仓库，请先安装并登录 gh CLI (`gh auth login`)");
+                    throw;
+                }
             }
 
             var ser = new JavaScriptSerializer();
@@ -2351,7 +2645,7 @@ namespace SoftXFido.WebHost
 
         public static Dictionary<string, object> DownloadAsset(Dictionary<string, object> body)
         {
-            string repo = JsonHelp.Str(body, "repo", "as932256/softx-fido-offline-builder").Trim();
+            string repo = JsonHelp.Str(body, "repo", "as932256/softx-fido-yubikey5").Trim();
             string tag = JsonHelp.Str(body, "tag", "").Trim();
             string fileName = JsonHelp.Str(body, "name", "").Trim();
             string url = JsonHelp.Str(body, "url", "").Trim();
@@ -2395,7 +2689,7 @@ namespace SoftXFido.WebHost
         public static Dictionary<string, object> InstallPicotoolFromRelease(string repo)
         {
             if (string.IsNullOrWhiteSpace(repo) || !SafeRepo.IsMatch(repo.Trim()))
-                repo = "as932256/softx-fido-offline-builder";
+                repo = "as932256/softx-fido-yubikey5";
 
             string dest = Path.Combine(Program.BinDir, "picotool.exe");
             string gh = ToolLocator.FindGh();
@@ -2472,8 +2766,27 @@ namespace SoftXFido.WebHost
                     { "openssl", ossl ?? "" },
                     { "node", node ?? "" },
                     { "gh", gh ?? "" },
-                    { "hostRoot", Program.HostRoot }
+                    { "hostRoot", Program.HostRoot },
+                    { "embeddedPicotool", Program.HasEmbeddedPicotool }
                 };
+            }
+
+            if (method == "POST" && path == "/api/system/open-folder")
+            {
+                string tgt = JsonHelp.Str(body, "target", "root").Trim().ToLowerInvariant();
+                string dir = Program.HostRoot;
+                if (tgt == "keys") dir = Program.KeysDir;
+                else if (tgt == "output") dir = Program.OutputDir;
+                else if (tgt == "downloads") dir = Program.DownloadsDir;
+                Directory.CreateDirectory(dir);
+                Process.Start("explorer.exe", dir);
+                return new Dictionary<string, object> { { "ok", true }, { "path", dir } };
+            }
+
+            if (method == "POST" && path == "/api/system/shutdown")
+            {
+                Program.TriggerShutdownAsync();
+                return new Dictionary<string, object> { { "ok", true }, { "message", "服务正在退出" } };
             }
 
             if (method == "GET" && path == "/api/device/status")
@@ -2507,13 +2820,13 @@ namespace SoftXFido.WebHost
                 return ReleaseClient.ListFiles();
 
             if (method == "GET" && path == "/api/releases")
-                return ReleaseClient.FetchRelease(query["repo"] ?? "as932256/softx-fido-offline-builder", query["tag"] ?? "");
+                return ReleaseClient.FetchRelease(query["repo"] ?? "as932256/softx-fido-yubikey5", query["tag"] ?? "");
 
             if (method == "POST" && path == "/api/releases/download")
                 return ReleaseClient.DownloadAsset(body);
 
             if (method == "POST" && path == "/api/tools/install-picotool")
-                return ReleaseClient.InstallPicotoolFromRelease(JsonHelp.Str(body, "repo", "as932256/softx-fido-offline-builder"));
+                return ReleaseClient.InstallPicotoolFromRelease(JsonHelp.Str(body, "repo", "as932256/softx-fido-yubikey5"));
 
             if (method == "POST" && path == "/api/sign")
                 return PicotoolSvc.SignArtifacts(body);

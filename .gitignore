@@ -6,6 +6,8 @@
 /web-host/keys/
 /web-host/output/
 /web-host/downloads/
+/web-host/*.exe
+/SoftX-FIDO-Studio.exe
 __pycache__/
 *.py[cod]
 .DS_Store
