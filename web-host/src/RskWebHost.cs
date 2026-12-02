@@ -770,7 +770,7 @@ namespace SoftXFido.WebHost
                             };
                         }
 
-                        // P1=0x09 Page 58 seal status
+                        // P1=0x09 Page 58 seal status (fallback to P1=0x07 / legacy v0.4.11)
                         if (TransmitRaw(s.Card, s.Proto, new byte[] { 0x80, 0x1E, 0x09, 0x00, 0x00 }, out d, out sw) && sw == 0x9000 && d.Length >= 4)
                         {
                             int stCode = d[1];
@@ -782,6 +782,27 @@ namespace SoftXFido.WebHost
                                 { "label", lbl },
                                 { "preOtpLeft", left },
                                 { "pendingActions", DescribePreOtpLeft(left) }
+                            };
+                        }
+                        else if (TransmitRaw(s.Card, s.Proto, new byte[] { 0x80, 0x1E, 0x07, 0x00, 0x00 }, out d, out sw) && sw == 0x9000 && d.Length >= 2)
+                        {
+                            int left = (d[0] << 8) | d[1];
+                            rescue["otpSeal"] = new Dictionary<string, object>
+                            {
+                                { "state", 0 },
+                                { "label", left == 0 ? "PRE_OTP_OK（1E/07 迁移已完成，可执行封闭 Page 58）" : "MIGRATION_PENDING（存在待迁移凭证，请按提示完成后再封闭）" },
+                                { "preOtpLeft", left },
+                                { "pendingActions", DescribePreOtpLeft(left) }
+                            };
+                        }
+                        else if (sw == 0x6A86)
+                        {
+                            rescue["otpSeal"] = new Dictionary<string, object>
+                            {
+                                { "state", 0 },
+                                { "label", "LEGACY_FIRMWARE（v0.4.x 固件无自动封闭状态上报；烧录 Page 58 重启迁移后请手动执行“封闭 Page 58”）" },
+                                { "preOtpLeft", 0 },
+                                { "pendingActions", new List<string>() }
                             };
                         }
                     }
@@ -1012,20 +1033,32 @@ namespace SoftXFido.WebHost
                     throw new UserErrorException(500, "无法选择 Rescue Applet");
                 string serial = d.Length >= 12 ? Program.BytesToHex(SubBytes(d, 4, 8)) : "";
 
-                if (!TransmitRaw(s.Card, s.Proto, new byte[] { 0x80, 0x1E, 0x07, 0x00, 0x00 }, out d, out sw) || sw != 0x9000 || d.Length < 2)
-                    throw new UserErrorException(500, string.Format("读取 pre-burn 迁移状态失败: SW={0:X4}", sw));
-                int left = (d[0] << 8) | d[1];
-                if (left != 0)
+                bool hasPreCheck = TransmitRaw(s.Card, s.Proto, new byte[] { 0x80, 0x1E, 0x07, 0x00, 0x00 }, out d, out sw);
+                bool legacyNoPreCheck = false;
+                if (hasPreCheck && sw == 0x9000 && d.Length >= 2)
                 {
-                    return new Dictionary<string, object>
+                    int left = (d[0] << 8) | d[1];
+                    if (left != 0)
                     {
-                        { "ok", false },
-                        { "serial", serial },
-                        { "preOtpLeft", left },
-                        { "pendingActions", DescribePreOtpLeft(left) },
-                        { "error", "尚有未迁移的记录，固件不允许封闭 Page 58" }
-                    };
+                        return new Dictionary<string, object>
+                        {
+                            { "ok", false },
+                            { "serial", serial },
+                            { "preOtpLeft", left },
+                            { "pendingActions", DescribePreOtpLeft(left) },
+                            { "error", "尚有未迁移的记录，固件不允许封闭 Page 58" }
+                        };
+                    }
                 }
+                else if (sw == 0x6A86)
+                {
+                    legacyNoPreCheck = true;
+                }
+                else
+                {
+                    throw new UserErrorException(500, string.Format("读取 pre-burn 迁移状态失败: SW={0:X4}", sw));
+                }
+
                 if (dryRun)
                 {
                     return new Dictionary<string, object>
@@ -1033,7 +1066,10 @@ namespace SoftXFido.WebHost
                         { "ok", true },
                         { "dryRun", true },
                         { "serial", serial },
-                        { "message", "预检通过：所有设备绑定记录已完成迁移，可执行 LOCK58" }
+                        { "legacyFirmware", legacyNoPreCheck },
+                        { "message", legacyNoPreCheck
+                            ? "预检通过（v0.4.x 固件无 1E/07 查询）：确认已烧录 Page 58 并重启完成迁移后可执行 LOCK58（执行时需按一次 SW1 确认；之后 BOOTSEL 将无法再读取 Page 58）"
+                            : "预检通过：所有设备绑定记录已完成迁移，可执行 LOCK58" }
                     };
                 }
                 if (!string.Equals((confirmText ?? "").Trim(), "LOCK-PAGE58", StringComparison.Ordinal))
@@ -1041,9 +1077,13 @@ namespace SoftXFido.WebHost
 
                 byte[] lockApdu = new byte[] { 0x80, 0x1B, 0x58, 0x00, 0x06, (byte)'L', (byte)'O', (byte)'C', (byte)'K', (byte)'5', (byte)'8', 0x00 };
                 if (!TransmitRaw(s.Card, s.Proto, lockApdu, out d, out sw) || sw != 0x9000)
+                {
+                    if (sw == 0x6985)
+                        throw new UserErrorException(409, "OTP_LOCK(58) 拒绝 (SW=6985)：未烧录 MKEK、未按 SW1 触摸确认，或锁位状态异常");
                     throw new UserErrorException(500, string.Format("OTP_LOCK(58) 失败: SW={0:X4}", sw));
+                }
 
-                return new Dictionary<string, object> { { "ok", true }, { "serial", serial }, { "message", "Page 58 已永久锁定" } };
+                return new Dictionary<string, object> { { "ok", true }, { "serial", serial }, { "message", "Page 58 已永久锁定（以后在 BOOTSEL 下无法再读取 Page 58，仅安全固件内部可用）" } };
             }
         }
 

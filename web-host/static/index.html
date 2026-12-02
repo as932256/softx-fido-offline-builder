@@ -867,12 +867,14 @@
       }, "otp-op-output");
     }
     function runLock58(dryRun) {
+      if (!dryRun) showToast("正在发送 LOCK58 封闭请求，请按一下板载 SW1 触摸确认...", "warn");
       runSbOp("/api/device/lock-page58", {
         dryRun: dryRun,
         confirm: document.getElementById("confirm-lock58").value
       }, "otp-op-output");
     }
     function runRollbackRequire(dryRun) {
+      if (!dryRun) showToast("正在发送防回滚熔丝请求，请按一下板载 SW1 触摸确认...", "warn");
       runSbOp("/api/device/rollback-require", {
         dryRun: dryRun,
         confirm: document.getElementById("confirm-rollback").value
