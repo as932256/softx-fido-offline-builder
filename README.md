@@ -46,16 +46,6 @@
 
 ---
 
-## 用法三：Windows 轻量网页上位机（[`web-host/`](web-host/start-web-host.ps1)，免 Docker / 免 WSL）
-
-如果不想拉取 2 GiB 以上的离线 Docker 镜像或配置 WSL2，可直接使用 [`web-host/`](web-host/start-web-host.ps1)：
-
-1. 运行 [`web-host/build-exe.ps1`](web-host/build-exe.ps1) 生成无控制台黑框的单文件桌面上位机 `SoftX-FIDO-Studio.exe`（或双击 [`web-host/start-web-host.bat`](web-host/start-web-host.bat) 秒级编译启动 `http://127.0.0.1:8765`）。
-2. 支持 **WinSCard (CCID) 免驱设备管理**（查看状态、开关 USB 协议能力、修改 LED/USB 身份、热重启/进 BOOTSEL），以及**本地上传导入 `.elf`/`.uf2`/`.json`、本地 `secp256k1` 私钥离线签名、BOOTSEL 刷机与分阶段 Secure Boot / Page 58 OTP 烧录**。
-3. 纯离线桌面单文件版已内嵌 ECDSA + 2 MiB 分区修复版 `picotool.exe`，不依赖 `gh` CLI 或在线仓库拉取，单文件 EXE 可直接分享运行。
-
----
-
 ## 硬件配置（[`boards/softx-fido.toml`](boards/softx-fido.toml)）
 
 - **MCU / Flash**：`RP2354A`，`2 MiB` Flash，`896 KiB` KVMAIN

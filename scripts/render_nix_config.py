@@ -15,6 +15,31 @@ def nix_str(value: str) -> str:
     return json.dumps(value)
 
 
+def nix_path(path: Path) -> str:
+    resolved = str(path.resolve())
+    if not resolved.startswith("/") or any(c.isspace() for c in resolved):
+        raise ValueError(f"Path cannot be formatted as a Nix path literal: {resolved}")
+    return resolved
+
+
+def board_wipe_env(board: dict) -> dict[str, str]:
+    led = board.get("led", {})
+    flash = board.get("flash", {})
+
+    size_mb = int(flash.get("size_mb", 2))
+    led_kind = str(led.get("kind", "gpio"))
+    led_pin = int(led.get("pin", 25))
+
+    wipe_env: dict[str, str] = {
+        "FLASH_SIZE": f"{size_mb}M",
+        "LED_KIND": led_kind,
+        "LED_PIN": str(led_pin),
+    }
+    if "order" in led:
+        wipe_env["LED_ORDER"] = str(led["order"])
+    return wipe_env
+
+
 def render_mkfirmware_expr(
     name: str,
     upstream_dir: Path,
@@ -69,26 +94,105 @@ def render_mkfirmware_expr(
     )
 
 
+def render_context_expr(upstream_dir: Path) -> str:
+    resolved = upstream_dir.resolve()
+    upstream_str = nix_str(str(resolved))
+    firmware_nix = nix_path(resolved / "nix" / "firmware.nix")
+    picotool_nix_path = resolved / "nix" / "picotool.nix"
+    if picotool_nix_path.is_file():
+        picotool_overlay = (
+            f"      (_final: prev: {{ picotool = import {nix_path(picotool_nix_path)} {{ pkgs = prev; }}; }})"
+        )
+        overlays_block = f"[\n{picotool_overlay}\n    ]"
+    else:
+        overlays_block = "[ ]"
+
+    return (
+        "let\n"
+        f"  flake = builtins.getFlake {upstream_str};\n"
+        "  system = builtins.currentSystem;\n"
+        "  pkgs = import flake.inputs.nixpkgs {\n"
+        "    inherit system;\n"
+        f"    overlays = {overlays_block};\n"
+        "  };\n"
+        "  fx = flake.inputs.fenix.packages.${system};\n"
+        '  target = "thumbv8m.main-none-eabihf";\n'
+        "  toolchain = fx.combine [\n"
+        "    fx.stable.toolchain\n"
+        "    fx.targets.${target}.stable.rust-std\n"
+        "  ];\n"
+        f"  fw = import {firmware_nix} {{\n"
+        "    inherit pkgs target toolchain;\n"
+        "  };\n"
+        "in\n"
+        "{\n"
+        "  inherit system pkgs target toolchain fw;\n"
+        "}\n"
+    )
+
+
+def render_picotool_expr() -> str:
+    return "(import ./context.nix).pkgs.picotool\n"
+
+
+def render_rsk_wipe_expr(name: str, board: dict) -> str:
+    wipe_env = board_wipe_env(board)
+    env_lines = "\n".join(f"    {k} = {nix_str(v)};" for k, v in wipe_env.items())
+    return (
+        "let\n"
+        "  ctx = import ./context.nix;\n"
+        "  inherit (ctx) pkgs target toolchain fw;\n"
+        "in\n"
+        "pkgs.stdenv.mkDerivation (\n"
+        "  {\n"
+        f"    pname = {nix_str(name)};\n"
+        '    version = "0.1.0";\n'
+        "    src = fw.firmwareSrc;\n"
+        "    inherit (fw) cargoDeps;\n"
+        "    nativeBuildInputs = [\n"
+        "      pkgs.rustPlatform.cargoSetupHook\n"
+        "      toolchain\n"
+        "      pkgs.gcc-arm-embedded\n"
+        "      pkgs.picotool\n"
+        "      pkgs.flip-link\n"
+        "    ];\n"
+        "    buildPhase = ''\n"
+        "      runHook preBuild\n"
+        '      export PATH="${toolchain}/lib/rustlib/$(rustc -vV | sed -n \'s/^host: //p\')/bin:$PATH"\n'
+        "      export CARGO_NET_OFFLINE=true\n"
+        '      remap_config="target.${target}.rustflags=[\\"--remap-path-prefix=$NIX_BUILD_TOP=/build\\",\\"--remap-path-prefix=${toolchain}=/toolchain\\"]"\n'
+        '      cargo build --config "$remap_config" --locked --release --target ${target} -p rsk-wipe\n'
+        "      runHook postBuild\n"
+        "    '';\n"
+        "    installPhase = ''\n"
+        "      runHook preInstall\n"
+        '      mkdir -p "$out"\n'
+        f'      cp "target/${{target}}/release/rsk-wipe" "$out/{name}.elf"\n'
+        f'      picotool uf2 convert "$out/{name}.elf" -t elf "$out/{name}.uf2"\n'
+        "      runHook postInstall\n"
+        "    '';\n"
+        "    doCheck = false;\n"
+        "  }\n"
+        "  // {\n"
+        f"{env_lines}\n"
+        "  }\n"
+        ")\n"
+    )
+
+
 def render_env(board: dict) -> str:
     usb = board.get("usb", {})
     led = board.get("led", {})
     presence = board.get("presence", {})
     flash = board.get("flash", {})
 
-    size_mb = int(flash.get("size_mb", 2))
     kvmain_kb = int(flash.get("kvmain_kb", 896))
-    led_kind = str(led.get("kind", "gpio"))
-    led_pin = int(led.get("pin", 25))
 
     env_map: dict[str, str] = {
-        "FLASH_SIZE": f"{size_mb}M",
+        **board_wipe_env(board),
         "KVMAIN": f"{kvmain_kb}K",
-        "LED_KIND": led_kind,
-        "LED_PIN": str(led_pin),
     }
 
-    if "order" in led:
-        env_map["LED_ORDER"] = str(led["order"])
     if "power_pin" in led:
         env_map["LED_POWER_PIN"] = str(led["power_pin"])
     if "max_leds" in led:
@@ -131,6 +235,18 @@ def main() -> int:
             board,
             features="strong-pin,strict-config",
         ),
+        encoding="utf-8",
+    )
+    (args.work_dir / "context.nix").write_text(
+        render_context_expr(args.upstream_dir),
+        encoding="utf-8",
+    )
+    (args.work_dir / "picotool.nix").write_text(
+        render_picotool_expr(),
+        encoding="utf-8",
+    )
+    (args.work_dir / "rsk-wipe.nix").write_text(
+        render_rsk_wipe_expr("softx-fido-rsk-wipe", board),
         encoding="utf-8",
     )
     (args.work_dir / "board.env").write_text(render_env(board), encoding="utf-8")

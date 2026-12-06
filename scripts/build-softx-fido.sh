@@ -49,32 +49,27 @@ chmod 644 \
   "$OUT_DIR/softx-fido-${RELEASE_LABEL}-hardened.elf"
 
 echo "==> [3/3] Building matching 2 MiB rsk-wipe erase tool (.uf2 + .elf)"
-WIPE_ELF="$OUT_DIR/softx-fido-${RELEASE_LABEL}-rsk-wipe.elf"
-WIPE_UF2="$OUT_DIR/softx-fido-${RELEASE_LABEL}-rsk-wipe.uf2"
-nix develop --no-write-lock-file -c bash -c "
-  set -euo pipefail
-  cargo build --locked --release --target thumbv8m.main-none-eabihf -p rsk-wipe
-  cp target/thumbv8m.main-none-eabihf/release/rsk-wipe \"$WIPE_ELF\"
-  chmod 644 \"$WIPE_ELF\"
-  picotool uf2 convert \"$WIPE_ELF\" -t elf \"$WIPE_UF2\"
-  chmod 644 \"$WIPE_UF2\"
-"
+WIPE_OUT="$(nix build --impure --no-link --print-out-paths -f "$TMP_WORK/rsk-wipe.nix")"
+cp "$WIPE_OUT/softx-fido-rsk-wipe.uf2" "$OUT_DIR/softx-fido-${RELEASE_LABEL}-rsk-wipe.uf2"
+cp "$WIPE_OUT/softx-fido-rsk-wipe.elf" "$OUT_DIR/softx-fido-${RELEASE_LABEL}-rsk-wipe.elf"
+chmod 644 \
+  "$OUT_DIR/softx-fido-${RELEASE_LABEL}-rsk-wipe.uf2" \
+  "$OUT_DIR/softx-fido-${RELEASE_LABEL}-rsk-wipe.elf"
 
 echo "==> Verifying UF2 and ELF outputs with picotool info -a"
-nix develop --no-write-lock-file -c bash -c "
-  set -euo pipefail
-  for artifact in \
-    \"$OUT_DIR/softx-fido-${RELEASE_LABEL}-default.uf2\" \
-    \"$OUT_DIR/softx-fido-${RELEASE_LABEL}-default.elf\" \
-    \"$OUT_DIR/softx-fido-${RELEASE_LABEL}-hardened.uf2\" \
-    \"$OUT_DIR/softx-fido-${RELEASE_LABEL}-hardened.elf\" \
-    \"$OUT_DIR/softx-fido-${RELEASE_LABEL}-rsk-wipe.uf2\" \
-    \"$OUT_DIR/softx-fido-${RELEASE_LABEL}-rsk-wipe.elf\"; do
-    test -s \"\$artifact\"
-    echo \"--- \$(basename \"\$artifact\") ---\"
-    picotool info -a \"\$artifact\"
-  done
-"
+PICOTOOL_OUT="$(nix build --impure --no-link --print-out-paths -f "$TMP_WORK/picotool.nix")"
+PICOTOOL_BIN="$PICOTOOL_OUT/bin/picotool"
+for artifact in \
+  "$OUT_DIR/softx-fido-${RELEASE_LABEL}-default.uf2" \
+  "$OUT_DIR/softx-fido-${RELEASE_LABEL}-default.elf" \
+  "$OUT_DIR/softx-fido-${RELEASE_LABEL}-hardened.uf2" \
+  "$OUT_DIR/softx-fido-${RELEASE_LABEL}-hardened.elf" \
+  "$OUT_DIR/softx-fido-${RELEASE_LABEL}-rsk-wipe.uf2" \
+  "$OUT_DIR/softx-fido-${RELEASE_LABEL}-rsk-wipe.elf"; do
+  test -s "$artifact"
+  echo "--- $(basename "$artifact") ---"
+  "$PICOTOOL_BIN" info -a "$artifact"
+done
 
 (
   cd "$OUT_DIR"

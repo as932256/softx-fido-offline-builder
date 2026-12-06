@@ -142,7 +142,24 @@ jobs:
       - name: Maximize free disk space on runner
         run: |
           df -h
-          sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/lib/android /usr/local/share/boost || true
+          sudo rm -rf \
+            /usr/share/dotnet \
+            /opt/ghc \
+            /usr/local/lib/android \
+            /usr/local/share/boost \
+            /opt/hostedtoolcache/CodeQL \
+            /opt/hostedtoolcache/go \
+            /opt/hostedtoolcache/Ruby \
+            /opt/hostedtoolcache/node \
+            /opt/hostedtoolcache/Java* \
+            /usr/local/.ghcup \
+            /usr/share/swift \
+            /usr/share/miniconda \
+            /usr/local/share/powershell \
+            /usr/local/share/chromium \
+            /usr/local/lib/node_modules \
+            /usr/local/julia* || true
+          sudo apt-get clean || true
           df -h
 
       - name: Checkout SoftX-FIDO config & scripts
@@ -164,16 +181,6 @@ jobs:
         with:
           primary-key: nix-${{ runner.os }}-${{ hashFiles('upstream-rs-key/flake.lock') }}
           restore-prefixes-first-match: nix-${{ runner.os }}-
-
-      - name: Cache Cargo registry & rsk-wipe target
-        uses: actions/cache@v4
-        with:
-          path: |
-            ~/.cargo/registry
-            ~/.cargo/git
-            upstream-rs-key/target
-          key: cargo-${{ runner.os }}-${{ hashFiles('upstream-rs-key/Cargo.lock', 'upstream-rs-key/flake.lock') }}
-          restore-keys: cargo-${{ runner.os }}-
 
       - name: Build SoftX-FIDO unsigned UF2 & ELF artifacts
         env:
